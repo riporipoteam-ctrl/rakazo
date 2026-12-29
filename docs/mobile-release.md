@@ -143,6 +143,9 @@ it to an existing binary. Builds without the variable remain supported.
 
 ## Over-the-air updates
 
+Self-signed/self-hosted builds can skip EAS Update entirely: the API serves
+the update manifest itself. See `docs/mobile-updates.md`.
+
 Production and preview builds include `expo-updates` and use the corresponding
 EAS Update channel. The runtime version follows the public app version, so bump
 `expo.version` whenever native code, config plugins, permissions, or native

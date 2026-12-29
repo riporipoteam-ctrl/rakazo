@@ -147,7 +147,7 @@ export function AuthPage({
     ) : presented && mode === "in" ? (
       <Trans>Welcome back</Trans>
     ) : mode === "in" ? (
-      <Trans>Sign in to Rakazo</Trans>
+      <Trans>Sign in to jolts</Trans>
     ) : mode === "up" ? (
       <Trans>Create your account</Trans>
     ) : (
@@ -455,7 +455,7 @@ export function AuthPage({
       </p>
     ) : null;
     return (
-      <AuthFrame title={<Trans>Set up Rakazo</Trans>} onSubmit={submit}>
+      <AuthFrame title={<Trans>Set up jolts</Trans>} onSubmit={submit}>
         {setupToken ? (
           <>
             <FieldGroup>

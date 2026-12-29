@@ -10,13 +10,16 @@ import type { CatalogMcpServer } from "@rakazo/core";
 import {
   addedMcpEndpoints,
   browseMcpPresets,
+  buildIntegrationCatalogue,
   CONNECTION_CATALOG_PAGE_SIZE,
   catalogItemKey,
   catalogMcpServers,
+  filterCatalogueEntries,
   isRecommendedPlugin,
   managedAppFor,
   OTHER_PLUGINS,
   PUBLIC_MCP_SEARCH_DEBOUNCE_MS,
+  presetCatalogueEntry,
   presetsOutsideCatalog,
   publicMcpCatalogQuery,
 } from "@rakazo/core";
@@ -28,6 +31,7 @@ import { PluginRow, pluginSelection } from "../../components/integrations/plugin
 import { useSpaceQueries } from "../../lib/query/query";
 import type { TileContext } from "./parts";
 import { CatalogTile } from "./parts";
+import type { SourceKind } from "./source-form";
 import type { CatalogBrowse } from "./use-catalog-browse";
 import { PLUGIN_PAGE_SIZE } from "./use-catalog-browse";
 import type { PluginConnections } from "./use-plugin-connections";
@@ -44,6 +48,7 @@ export function PluginBrowse({
   onSearchPublic,
   onOpenPreset,
   onOpenMcp,
+  onSource,
 }: {
   browse: CatalogBrowse;
   state: PluginConnections;
@@ -53,6 +58,7 @@ export function PluginBrowse({
   onSearchPublic: (term: string) => void;
   onOpenPreset: (preset: McpSourcePreset) => void;
   onOpenMcp: (server: CatalogMcpServer) => void;
+  onSource?: (kind: SourceKind) => void;
 }) {
   const { t } = useLingui();
   const { catalogLoaded, catalog, pluginCatalog, pluginInstalls, sourcePresets } = state;
@@ -263,7 +269,13 @@ export function PluginBrowse({
             <PluginRow
               key={preset.id}
               name={preset.name}
-              description={preset.description ?? ""}
+              description={[
+                preset.description,
+                presetCatalogueEntry(preset).authLabel,
+                presetCatalogueEntry(preset).scopesSummary,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
               logo={preset.logo}
               site={preset.site}
               installed={Boolean(preset.url && addedEndpoints.has(preset.url))}
@@ -434,6 +446,46 @@ export function PluginBrowse({
           ) : null}
         </>
       )}
+      {catalogLoaded && !catalog.length && !category ? (
+        <section className="mt-8 first:mt-0" data-testid="integration-catalogue-fallback">
+          <SectionHeading as="h2" className="mb-2 px-2.5">
+            <Trans>More ways to connect</Trans>
+          </SectionHeading>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {filterCatalogueEntries(
+              buildIntegrationCatalogue({
+                presets: sourcePresets,
+                managedCatalogAvailable: false,
+              }).customEntries,
+              term,
+            ).map((entry) => (
+              <PluginRow
+                key={entry.id}
+                name={entry.name}
+                description={`${entry.description} · ${entry.authLabel}`}
+                installed={false}
+                onOpen={() =>
+                  onSource?.(
+                    entry.connectKind === "openapi"
+                      ? "api"
+                      : entry.connectKind === "graphql"
+                        ? "graphql"
+                        : "mcp",
+                  )
+                }
+              />
+            ))}
+          </div>
+          <p className="px-2.5 pt-3 text-body-sm text-muted-foreground">
+            <Trans>
+              No managed app catalog is available on this server. A server operator can enable one
+              with COMPOSIO_API_KEY, or PIPEDREAM_CLIENT_ID, PIPEDREAM_CLIENT_SECRET,
+              PIPEDREAM_PROJECT_ID and PIPEDREAM_ENVIRONMENT. The apps above connect directly with
+              your own account.
+            </Trans>
+          </p>
+        </section>
+      ) : null}
       {catalogLoaded && !category ? (
         <div className="mt-10 flex justify-center">
           <a

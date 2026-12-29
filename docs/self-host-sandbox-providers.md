@@ -23,6 +23,7 @@ and resource limits meet your needs. Bots on the same Team Computer still share 
 | One app container per computer on your own Incus server | `SANDBOX_PROVIDER=incus`                                                                  | Incus API address, a client certificate restricted to one project, and a route from the API, worker and web to the computers' network |
 | One VM per computer on exe.dev                          | `SANDBOX_PROVIDER=exe`                                                                    | A tag-scoped exe.dev API token or SSH private key                                                                                     |
 | One VM per computer on an Apple silicon Mac             | `SANDBOX_PROVIDER=local-vm`                                                               | macOS 26 or newer and Apple's `container` runtime with its system service started                                                     |
+| Free pooled browsers on Hugging Face                    | `SANDBOX_PROVIDER=huggingface`                                                            | A Docker Space running `infra/huggingface/jolts-computer`, `HF_COMPUTER_URL`, and the shared `COMPUTER_SERVICE_SECRET`                  |
 
 Published-images [Compose](../infra/compose/docker-compose.images.yml) defaults to **`docker`**.
 It always starts the supervisor and requires `SANDBOX_SUPERVISOR_TOKEN`, including for `none`
@@ -563,6 +564,30 @@ folders. Use it only in a trusted deployment.
 The gateway bounds each call to one minute, 16 KiB of command output and 1,000 folder entries.
 A command allowed longer than a minute runs detached with its output in files under
 `%USERPROFILE%\rakazo\.runs`, read back every second and removed when it ends or is cancelled.
+
+## `huggingface` (Jolts Computer, free pooled host)
+
+A free Hugging Face Docker Space running `infra/huggingface/jolts-computer` serves every
+bot from one pooled host: each bot gets its own Chromium process, browser profile
+directory and workspace directory, with navigate/snapshot/click/type, screenshots, a
+live view with user take-over, shell commands in its workspace, and file
+export/import. This is isolation by profile/workspace/process, **not** separate
+machines: bots share one container, one uid and one CPU/RAM budget, so use it for your
+own bots, not as a boundary between mutually untrusted users.
+
+Create the Space by following `infra/huggingface/README.md` (free CPU tier, no card),
+set `COMPUTER_SERVICE_SECRET` as a Space secret, then set `SANDBOX_PROVIDER=huggingface`,
+`HF_COMPUTER_URL=https://<username>-jolts-computer.hf.space` and the same
+`COMPUTER_SERVICE_SECRET` on the API and worker - or pick **Jolts Computer
+(Hugging Face)** in Settings → Computer when computer settings are enabled. Without
+both values the deployment boots without computers.
+
+Free Spaces sleep when idle (the first call waits out the wake-up) and their filesystem
+is not persistent storage, so the server's stored home stays authoritative. Active
+browsers are capped on the host (default 3); beyond the cap a start is refused with a
+rate-limit error instead of exhausting the host. There is no desktop or GUI app: the
+screen is the browser viewport, and browser `run` scripts, purchase checks and session
+hydration report as unavailable.
 
 ## `none`
 

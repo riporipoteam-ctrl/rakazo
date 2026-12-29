@@ -36,6 +36,8 @@ interface SpeakOptions {
   voiceId?: string;
   botId?: string;
   messageId?: string;
+  /** Groups the utterances of one spoken reply so free voice limits count replies. */
+  voiceMessageId?: string;
 }
 
 const IDLE: SpeechSnapshot = { status: "idle" };
@@ -68,6 +70,8 @@ export class Speaker {
   private queued = 0;
   /** The message the speech under way reads, for the thread to show and stop it. */
   private messageId: string | undefined;
+  /** Skipped utterance failures waiting to be reported to the next queue call that settles. */
+  private failures: unknown[] = [];
 
   subscribe(fn: (s: SpeechSnapshot) => void): () => void {
     this.watchers.add(fn);
@@ -100,6 +104,7 @@ export class Speaker {
     this.feed?.stop();
     this.feed = null;
     this.queued = 0;
+    this.failures = [];
     if (this.settlePlayback) this.settlePlayback("stopped");
     else this.teardownAudio();
     if (this.snapshot.status !== "idle" || this.snapshot.error) this.set(IDLE);
@@ -180,8 +185,11 @@ export class Speaker {
     // Stopped, or replaced by newer speech, which owns the state now.
     if (this.feed !== feed) return undefined;
     this.queued -= 1;
-    if (this.queued === 0) this.set(IDLE);
-    return undefined;
+    // Sentences that failed were skipped so the call could go on; say so once.
+    const skipped = this.failures.shift();
+    if (this.queued === 0)
+      this.set(skipped === undefined ? IDLE : { ...IDLE, error: errorText(skipped) });
+    return skipped === undefined ? undefined : errorText(skipped);
   }
 
   /** The speech under way now reads this message, such as a reply said before it landed. */
@@ -194,10 +202,30 @@ export class Speaker {
   private newFeed(opts: SpeakOptions): SpeechFeed {
     const spaceId = opts.spaceId === undefined ? selectedSpaceId() : opts.spaceId;
     const voice = opts.deviceVoice;
+    const feedOpts = {
+      ...opts,
+      voiceMessageId:
+        opts.voiceMessageId ??
+        opts.messageId ??
+        `voice-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    };
     return createSpeechFeed<Blob | SpeechSynthesisVoice>({
       prepare: async (text, signal) =>
-        voice ? toUtterances(text) : withAbort(this.prepare(text, opts, signal, spaceId), signal),
-      render: async (utterance, signal) => voice ?? this.render(utterance, opts, signal, spaceId),
+        voice
+          ? toUtterances(text)
+          : withAbort(this.prepare(text, feedOpts, signal, spaceId), signal),
+      render: async (utterance, signal) =>
+        voice ?? this.render(utterance, feedOpts, signal, spaceId),
+      onUtteranceError: (error) => {
+        // A spent free allowance or blocked playback will fail every sentence the same way.
+        if (
+          error instanceof PlaybackError ||
+          (error instanceof Error && (error as { code?: unknown }).code === "VOICE_LIMIT_REACHED")
+        )
+          return false;
+        this.failures.push(error);
+        return true;
+      },
       play: async (clip, utterance, signal) => {
         this.set({
           status: "speaking",
@@ -255,6 +283,7 @@ export class Speaker {
             botId: opts.botId,
             scope: opts.scope,
             callId: opts.callId,
+            voiceMessageId: opts.voiceMessageId,
           }),
           signal: deadline.signal,
         }),
@@ -263,7 +292,11 @@ export class Speaker {
       if (!res.ok) {
         const body = await readVoiceError(res, deadline.signal);
         if (body.code === "AI_CONSENT_REQUIRED") invalidateVoiceConsent();
-        throw new Error(voiceAccountErrorText(body) ?? body.error ?? "");
+        const failure = new Error(voiceAccountErrorText(body) ?? body.error ?? "") as Error & {
+          code?: string;
+        };
+        if (body.code) failure.code = body.code;
+        throw failure;
       }
       // A superseded request must not overwrite the voice of the one that replaced it.
       const served = res.headers.get("x-voice-id");

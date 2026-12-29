@@ -27,9 +27,11 @@ import {
   inferAttachmentMimeType,
   isImageInputConfirmation,
   isTimeoutError,
+  jitterMs,
   newClientId,
   prepareSendReply,
   resolveComposerSendPlan,
+  retry,
   sendAfterSeq,
   sendDestination,
   shownBotThreadId,
@@ -435,13 +437,20 @@ export function useComposerActions({
       const groupId = activeGroupId.current;
       if (!botId && !groupId) return;
       try {
-        const result = await rpc.threads.react({
-          sideThreadId,
-          ...(groupId ? { groupId } : { botId: botId! }),
-          messageId: message.id,
-          reaction,
-          clientNonce: newClientId(),
-        });
+        // One nonce across tries: the server deduplicates, so a retry after a dropped
+        // connection cannot double-post the reaction.
+        const clientNonce = newClientId();
+        const result = await retry(
+          () =>
+            rpc.threads.react({
+              sideThreadId,
+              ...(groupId ? { groupId } : { botId: botId! }),
+              messageId: message.id,
+              reaction,
+              clientNonce,
+            }),
+          { attempts: 3, delayMs: (attempt) => jitterMs(400 * 2 ** attempt) },
+        );
         if (result.runIds?.length) {
           // The reaction is saved; a failed refresh is caught up by live events.
           try {

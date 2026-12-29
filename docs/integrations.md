@@ -68,9 +68,18 @@ also asks to let Rakazo control Messages; if you declined, allow it under **Auto
 
 ## Add your own tools
 
-GitHub, Linear and Notion can connect directly from Integrations without a managed app catalog.
-GitHub uses a personal access token and starts with read-only tools. Linear and Notion use browser
-sign-in. To look beyond the built-in entries, search for an app and choose **Search public MCP directory**
+GitHub, Gmail, Google Calendar, Google Drive, Slack, Linear, Notion and many more connect
+directly from Integrations without a managed app catalog. Each catalogue row names how it signs
+in (OAuth, device sign-in, API key, or none) and what access it asks for; the provider always
+shows the exact scopes at sign-in. GitHub uses device sign-in (or a personal access token).
+Gmail, Google Calendar/Drive and Slack need an OAuth client you register (or a server default);
+the setup form shows the redirect URI. Linear and Notion use browser sign-in.
+
+When no managed app catalog is configured, Integrations says so and names the server settings
+that enable one (`COMPOSIO_API_KEY`, or `PIPEDREAM_CLIENT_ID`, `PIPEDREAM_CLIENT_SECRET`,
+`PIPEDREAM_PROJECT_ID` and `PIPEDREAM_ENVIRONMENT`, set by the operator on the API and worker)
+instead of showing a dead Connect button. Custom MCP, OpenAPI and GraphQL sources work on any
+server. Each person authorizes their own account; no one's tokens are built in. To look beyond the built-in entries, search for an app and choose **Search public MCP directory**
 to see public directory results alongside the other matches.
 
 The **+** in **Integrations** adds tools that aren't in the catalog:
@@ -144,6 +153,10 @@ connection card in chat. Review the server address before granting access.
 
 Choose **Connect** to give that bot access in the current space. Sign in if prompted. To share
 the server with other bots or spaces later, open **Your apps**.
+
+The main bot can also install an integration for named other bots, or for all your bots: it asks
+with a connection card that says who it is for, and nothing is granted until you approve that
+card and sign in. Other bots can only install for themselves.
 
 ## Available in
 

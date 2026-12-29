@@ -84,7 +84,7 @@ it("offers a manual return button when redirecting back to a native app", async 
     );
     expect(replace).toHaveBeenCalledWith("rakazo://mcp-oauth?code=code-3&state=mobile-session-3");
     const button = host.querySelector("button");
-    expect(button?.textContent).toBe("Return to Rakazo");
+    expect(button?.textContent).toBe("Return to jolts");
     await act(async () => button?.click());
     expect(assign).toHaveBeenCalledWith("rakazo://mcp-oauth?code=code-3&state=mobile-session-3");
   } finally {

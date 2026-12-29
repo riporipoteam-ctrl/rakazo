@@ -1,17 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, ThinkingLevel } from "@rakazo/contracts";
-import { botModelKey, botModelPick, botModelState, fallbackModelOffer } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
-import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
-  Button,
-  Command,
-  CommandGroup,
-  CommandItem,
-  CommandList,
-  Kbd,
-  toast,
-} from "@rakazo/ui-web";
+  botModelKey,
+  botModelPick,
+  botModelState,
+  fallbackModelOffer,
+  joltsEffortStopIndex,
+  joltsEffortStops,
+} from "@rakazo/core";
+import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { Button, Kbd, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
@@ -124,7 +122,9 @@ export function ComposerModelPicker({
       : bot.thinkingLevel;
   // The level in use: the saved one, or the model's default while none is saved.
   const level = thinking ?? defaultThinkingLevel;
-  const shownThinking = thinkingLevels.length ? thinkingLevelLabel(level) : undefined;
+  const effortStops = joltsEffortStops(thinkingLevels);
+  const effortIndex = effortStops.length ? joltsEffortStopIndex(effortStops, level) : 0;
+  const shownThinking = effortStops[effortIndex]?.label;
   const busy = disabled || saveModel.pending || saveThinking.pending;
   // A pick made mid-save would be dropped, so the key opens the list only when a click could.
   saving.current = busy;
@@ -165,7 +165,7 @@ export function ComposerModelPicker({
           <Kbd>{chordLabel({ apple }, modelKeys)}</Kbd>
           {thinkingLevels.length > 1 ? (
             <>
-              <span className="ms-1">{t`Thinking`}</span>
+              <span className="ms-1">{t`Effort`}</span>
               <Kbd>{chordLabel({ apple }, thinkingKeys)}</Kbd>
             </>
           ) : null}
@@ -189,30 +189,39 @@ export function ComposerModelPicker({
         }).thinkingLevels.length > 0
       }
       aside={
-        thinkingLevels.length
+        effortStops.length
           ? (close) => (
-              <Command className="h-auto rounded-none bg-popover">
-                <CommandList className="max-h-none">
-                  <CommandGroup heading={t`Thinking`}>
-                    {thinkingLevels.map((option) => (
-                      <CommandItem
-                        key={option}
-                        value={option}
-                        data-checked={option === level}
-                        // A model save resets thinking, so a level picked meanwhile would be lost.
-                        disabled={saveModel.pending}
-                        onSelect={() => {
-                          const saved = savedThinkingLevel(option);
-                          if (saved !== thinking) saveThinking.run(saved);
-                          close();
-                        }}
-                      >
-                        {thinkingLevelLabel(option)}
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                </CommandList>
-              </Command>
+              <div className="w-44 p-3">
+                <p className="mb-2 text-caption font-medium text-muted-foreground">{t`Effort`}</p>
+                <input
+                  type="range"
+                  min={0}
+                  max={effortStops.length - 1}
+                  step={1}
+                  value={effortIndex}
+                  disabled={saveModel.pending || effortStops.length < 2}
+                  aria-label={t`Effort`}
+                  aria-valuetext={effortStops[effortIndex]?.label}
+                  className="w-full accent-foreground"
+                  onChange={(event) => {
+                    const stop = effortStops[Number(event.target.value)];
+                    if (!stop) return;
+                    const saved = savedThinkingLevel(stop.level as ThinkingLevel);
+                    if (saved !== thinking) saveThinking.run(saved);
+                  }}
+                  onPointerUp={() => close()}
+                  onKeyUp={(event) => {
+                    if (event.key === "Enter") close();
+                  }}
+                />
+                <div className="mt-1 flex justify-between text-caption text-muted-foreground">
+                  {effortStops.map((stop) => (
+                    <span key={stop.level} aria-hidden="true">
+                      {stop.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
             )
           : undefined
       }

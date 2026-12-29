@@ -30,8 +30,22 @@ The resulting estimates are separate from invoice reconciliation.
 
 ## Configure
 
-Apply the additive database migration before enabling the deployment default. Set
-`DEPLOYMENT_VOICE` as secret server configuration, a JSON object with:
+Apply the additive database migration before enabling the deployment default.
+
+The short way to included voice is Fish Audio: set `FISH_API_KEY` (secret, API service only)
+and every account without its own voice connection speaks and transcribes through Fish Audio.
+`FISH_VOICE_ID` optionally picks the default Fish voice model; unset uses Fish Audio's own
+default voice, and a bot's saved voice still wins when the included connection offers it.
+`FISH_TTS_MODEL` and `FISH_ASR_MODEL` override the speech and transcription models. Included
+voice is free within an allowance of 50 spoken replies per account per day and 150 per week,
+resetting at the account's local midnight and Monday; past it, speech is refused with the
+reset time and text chat continues. A member's own voice connection is never allowance-limited.
+Set a spend limit on the Fish account as well: the allowance bounds replies, not their length
+beyond the per-utterance cap. An explicit `DEPLOYMENT_VOICE` below always wins over the Fish
+variables.
+
+For any other provider, set `DEPLOYMENT_VOICE` as secret server configuration, a JSON object
+with:
 
 ```json
 {

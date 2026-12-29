@@ -8,6 +8,7 @@ import {
   appConnectedInput,
   appConnectRequest,
   appConnectState,
+  installScopeLabel,
   mcpAppLogo,
   mcpPresetForBlock,
   mcpPresetFormState,
@@ -415,7 +416,15 @@ export function AppConnectCard({
       logo={block.logo}
       site={preset?.site}
       title={accountTitle ?? block.name}
-      subtitle={block.organizationConnectionId ? <Trans>Organization</Trans> : block.description}
+      subtitle={
+        block.organizationConnectionId ? (
+          <Trans>Organization</Trans>
+        ) : block.installScope ? (
+          `${block.description} · ${installScopeLabel(block.installScope)}`
+        ) : (
+          block.description
+        )
+      }
       action={
         status === "connected" ? (
           <SuccessPop label={t`Connected`} />

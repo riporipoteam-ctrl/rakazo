@@ -39,6 +39,7 @@ import { useOwnSpaces } from "../../components/integrations/space-availability";
 import { Notice } from "../../components/Notice";
 import { SettingsCard } from "../../components/settings/SettingsRows";
 import { useSpaceQueries } from "../../lib/query/query";
+import { JoltsUsageSection } from "./JoltsUsageSection";
 
 export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivElement | null> }) {
   const { t, i18n } = useLingui();
@@ -141,6 +142,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
       data-testid="usage-settings"
       className="space-y-4 outline-none"
     >
+      <JoltsUsageSection />
       <div className="flex flex-wrap items-end gap-3">
         {spaces.length > 1 ? (
           <Field className="min-w-[180px] flex-1">

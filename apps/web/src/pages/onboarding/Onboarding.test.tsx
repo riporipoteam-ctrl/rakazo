@@ -228,10 +228,10 @@ it("connects a model once when Continue is clicked again while the first connect
   await act(async () => button("Continue").click());
   await act(async () => button("Continue").click());
   expect(rpc.models.connect).toHaveBeenCalledOnce();
-  expect(button("Try with Rakazo credits")).toBeUndefined();
+  expect(button("Try with jolts credits")).toBeUndefined();
   await act(async () => connect.reject(new Error("Key refused")));
   vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
-  await act(async () => button("Try with Rakazo credits").click());
+  await act(async () => button("Try with jolts credits").click());
   expect(vi.mocked(rpc.analytics.starterCreditRecovery).mock.calls).toEqual([
     [{ step: "shown", surface: "web" }],
     [{ step: "clicked", attempt: 2 }],
@@ -288,7 +288,7 @@ it("uses starter credits without switching plans or opening checkout", async () 
       billingEnabled: true,
     }),
   );
-  for (const label of ["Rakazo credits", "Continue"])
+  for (const label of ["jolts credits", "Continue"])
     await act(async () =>
       [...document.querySelectorAll("button")]
         .find((button) => button.textContent === label)!
@@ -332,7 +332,7 @@ it.each([
   );
   await act(async () =>
     [...document.querySelectorAll("button")]
-      .find((button) => button.textContent === "Rakazo credits")!
+      .find((button) => button.textContent === "jolts credits")!
       .click(),
   );
   expect(Boolean(document.querySelector('[aria-label="Monthly plan"]'))).toBe(!balance);

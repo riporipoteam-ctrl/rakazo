@@ -222,7 +222,7 @@ export function useOnboardingModel({
             {
               value: CREDITS_OPTION,
               signIn: false,
-              label: t`Rakazo credits`,
+              label: t`jolts credits`,
             },
           ]
         : []),

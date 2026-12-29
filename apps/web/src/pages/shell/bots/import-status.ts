@@ -20,8 +20,8 @@ export function useImportStatusText() {
         return t`Contains code to run`;
       case "unsupported":
         return value.reason === "not_in_catalog"
-          ? t`Not in Rakazo's catalog`
-          : t`Not supported in Rakazo`;
+          ? t`Not in jolts's catalog`
+          : t`Not supported in jolts`;
     }
   };
   return { need, status };

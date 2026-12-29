@@ -5,8 +5,18 @@ work on.
 
 ## Create a bot
 
-Your first bot is created for you when you sign up. To add another, choose **Create** (the **+** at
-the top of the sidebar), then **New bot**. Give it a name and choose **Create**.
+Your main bot, **Main**, is created for you when you sign up. It greets you with a tour of jolts,
+offers to set up your first specialists (a Researcher, a Coder, and an Inbox bot), and commands
+the team from then on: ask Main to create a bot, hand work to a teammate, or start a group chat.
+Accounts that predate Main get one on their next sign-in, unless they archived or deleted it.
+
+To add a bot yourself, choose **Create** (the **+** at the top of the sidebar), then **New bot**.
+Give it a name and choose **Create**.
+
+Bots can create bots too, within limits that keep the team from growing on its own: at most 100
+active bots in a space, 20 bots created by bots a day (10 a day for any one bot), and
+bot-created bots only two levels deep. A bot creating another bot outside a chat you started
+waits for your approval first, and every bot a bot creates is recorded in the audit log.
 
 Then tell it its job in the chat, in plain words. It asks for anything else it needs, such as a
 sign-in or an app to connect.

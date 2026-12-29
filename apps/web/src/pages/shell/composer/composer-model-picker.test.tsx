@@ -367,7 +367,7 @@ describe("ComposerModelPicker", () => {
     expect(rpc.bots.update).not.toHaveBeenCalled();
   });
 
-  it("saves a thinking level from beside the model list", async () => {
+  it("saves an effort level from the slider beside the model list", async () => {
     const onSaved = vi.fn();
     const updated = { ...bot, thinkingLevel: "low" };
     vi.mocked(rpc.bots.update).mockResolvedValue(updated as never);
@@ -385,18 +385,21 @@ describe("ComposerModelPicker", () => {
       return button;
     });
     act(() => trigger.click());
-    const level = (name: string) =>
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-        (row) => row.textContent === name,
+    const slider = await vi.waitFor(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        'input[type="range"][aria-label="Effort"]',
       );
-    const low = await vi.waitFor(() => {
-      const option = level("Low");
-      if (!option) throw new Error("thinking levels not shown");
-      return option;
+      if (!input) throw new Error("effort slider not shown");
+      return input;
     });
-    // The level in use is checked: the model's default, while none is saved.
-    expect(level("High")?.dataset.checked).toBe("true");
-    act(() => low.click());
+    // The level in use is the model's default (High, the Max stop), while none is saved.
+    expect(slider.value).toBe("2");
+    expect(slider.getAttribute("aria-valuetext")).toBe("Max");
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(slider, "0");
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
 
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated, "low"));
     expect(rpc.bots.update).toHaveBeenLastCalledWith({ botId: "bot-1", thinkingLevel: "low" });
