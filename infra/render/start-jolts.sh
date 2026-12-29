@@ -46,11 +46,12 @@ trap 'exit 130' INT
 
 # 1) Web first: bind the public port immediately.
 (
-  cd apps/web
+  # Run from /app so Lingui finds /app/lingui.config.ts; preview root is apps/web.
   exec env -u DATABASE_URL -u ENCRYPTION_KEY -u ENCRYPTION_MASTER_KEYS \
     -u OBJECT_STORAGE_SECRET_ACCESS_KEY -u BETTER_AUTH_SECRET \
     NODE_OPTIONS="--max-old-space-size=64 --max-semi-space-size=4" \
-    node node_modules/vite/bin/vite.js preview --host 0.0.0.0 --port "${PORT:-10000}"
+    node apps/web/node_modules/vite/bin/vite.js preview apps/web \
+      --config apps/web/vite.config.ts --host 0.0.0.0 --port "${PORT:-10000}"
 ) &
 
 # 2) API next, alone until it is ready. Small pool: Neon free + one dyno.
