@@ -1,0 +1,161 @@
+name: jolts-release
+
+# Builds the downloadable jolts iOS .ipa (unsigned, ad-hoc signed for sideload
+# signers) and the web bundle, then publishes them as a GitHub Release.
+# No EAS/App Store account needed. Set the JOLTS_API_URL repository variable
+# to the public HTTPS URL of the jolts API before building a release people
+# will actually use: it is baked into the app and is also where self-hosted
+# OTA updates are fetched from (docs/mobile-updates.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (e.g. jolts-v1.0.0)
+        required: true
+        type: string
+  push:
+    tags: ["jolts-v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jolts-release
+  cancel-in-progress: false
+
+jobs:
+  ios:
+    name: Build unsigned jolts .ipa
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    env:
+      RAKAZO_IOS_BUNDLE_ID: app.jolts.ios
+      EXPO_PUBLIC_API_URL: ${{ vars.JOLTS_API_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Require the API URL
+        run: |
+          set -euo pipefail
+          if [[ -z "${EXPO_PUBLIC_API_URL:-}" ]]; then
+            echo "::error::Set the JOLTS_API_URL repository variable to the public HTTPS URL of the jolts API. It is baked into the app; without it the app cannot connect or self-update."
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          check-latest: true
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --filter @rakazo/mobile... --filter rakazo
+
+      - name: Expo prebuild (iOS)
+        working-directory: apps/mobile
+        run: pnpm exec expo prebuild --platform ios --no-install
+
+      - name: Install pods
+        working-directory: apps/mobile/ios
+        run: pod install
+
+      - name: Archive (unsigned)
+        working-directory: apps/mobile/ios
+        run: |
+          set -euo pipefail
+          WORKSPACE=$(ls -d *.xcworkspace | head -1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "workspace=$WORKSPACE scheme=$SCHEME"
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/jolts.xcarchive archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            | tail -40
+          APP=$(find build/jolts.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -1)
+          test -n "$APP"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+
+      - name: Package jolts.ipa (ad-hoc signed for sideload signers)
+        working-directory: apps/mobile/ios
+        run: |
+          set -euo pipefail
+          rm -rf out && mkdir -p out/Payload
+          cp -R "$APP" out/Payload/jolts.app
+          find out/Payload/jolts.app \( -name '*.dylib' -o -name '*.framework' -o -name '*.appex' \) | while read -r f; do
+            codesign --force --sign - --timestamp=none "$f" || true
+          done
+          codesign --force --sign - --timestamp=none --generate-entitlement-der out/Payload/jolts.app
+          (cd out && zip -qry jolts.ipa Payload && rm -rf Payload)
+          shasum -a 256 out/jolts.ipa | tee out/jolts.ipa.sha256
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jolts-ios
+          path: apps/mobile/ios/out
+          if-no-files-found: error
+
+  web:
+    name: Build web bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          check-latest: true
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --filter @rakazo/web... --filter rakazo
+      - name: Build web
+        run: pnpm --filter @rakazo/web build
+      - name: Pack web bundle
+        run: |
+          set -euo pipefail
+          DIST=$(find apps/web -maxdepth 2 -type d -name dist | head -1)
+          test -n "$DIST"
+          tar -czf jolts-web.tar.gz -C "$(dirname "$DIST")" "$(basename "$DIST")"
+          sha256sum jolts-web.tar.gz | tee jolts-web.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jolts-web
+          path: |
+            jolts-web.tar.gz
+            jolts-web.tar.gz.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [ios, web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          NOTES="jolts — AI agent teammates with their own browsers, computers, connectors and skills.
+
+          iOS: unsigned .ipa, ad-hoc signed. Sign and install with your usual sideload signer (Scarlet, ESign, AltStore, Sideloadly). After this install, JavaScript/asset updates arrive in-app over the air; only native changes need a new download.
+
+          Web: jolts-web.tar.gz is the built web app; serve it from the same deployment as the API (see docs)."
+          FILES=$(find artifacts -type f \( -name 'jolts.ipa' -o -name 'jolts.ipa.sha256' -o -name 'jolts-web.tar.gz' -o -name 'jolts-web.tar.gz.sha256' \))
+          test -n "$FILES"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" $FILES --repo "$GITHUB_REPOSITORY" \
+              --title "jolts $TAG" --notes "$NOTES"
+          fi
