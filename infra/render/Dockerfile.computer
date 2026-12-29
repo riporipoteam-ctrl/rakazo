@@ -17,7 +17,7 @@ RUN apt-get update \
     python3 \
   && rm -rf /var/lib/apt/lists/*
 
-RUN useradd --create-home --uid 1000 jolts \
+RUN useradd --create-home --uid 10001 jolts \
   && mkdir -p /app/data \
   && chown -R jolts:jolts /app
 
