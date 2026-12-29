@@ -71,7 +71,7 @@ export class HuggingFaceSandboxProvider implements SandboxProvider {
     this.baseUrl = options.url.replace(/\/+$/, "");
     this.secret = options.secret;
     this.fetchImpl = options.fetchImpl ?? fetch;
-    this.wakeTimeoutMs = options.wakeTimeoutMs ?? 90_000;
+    this.wakeTimeoutMs = options.wakeTimeoutMs ?? 180_000;
   }
 
   describe() {
