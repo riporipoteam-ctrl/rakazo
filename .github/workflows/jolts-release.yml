@@ -27,7 +27,7 @@ concurrency:
 jobs:
   ios:
     name: Build unsigned jolts .ipa
-    runs-on: macos-14
+    runs-on: macos-26
     timeout-minutes: 90
     env:
       RAKAZO_IOS_BUNDLE_ID: app.jolts.ios
