@@ -7,12 +7,14 @@ import {
   browsablePlugins,
   browseMcpPresets,
   buildFeaturedConnectorTiles,
+  buildIntegrationCatalogue,
   CONNECTION_CATALOG_PAGE_SIZE,
   canShareWithOrganization,
   catalogItemAccounts,
   catalogItemKey,
   catalogWithOrganizationConnections,
   connectionSharingOrganization,
+  filterCatalogueEntries,
   filterConnectionCatalogItems,
   filterPluginBrands,
   filterPlugins,
@@ -21,6 +23,7 @@ import {
   matchesWordPrefixes,
   pluginBrands,
   pluginCategories,
+  presetCatalogueEntry,
   presetsOutsideCatalog,
 } from "@rakazo/core";
 import { pluginCategoryLabel } from "@rakazo/i18n/plugin-catalog";
@@ -603,11 +606,14 @@ export default function Integrations() {
                         <Text numberOfLines={1} style={styles.title}>
                           {preset.name}
                         </Text>
-                        {preset.description ? (
-                          <Text numberOfLines={1} style={styles.secondary}>
-                            {preset.description}
-                          </Text>
-                        ) : null}
+                        <Text numberOfLines={1} style={styles.secondary}>
+                          {[preset.description, presetCatalogueEntry(preset).authLabel]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </Text>
+                        <Text numberOfLines={2} style={styles.secondary}>
+                          {presetCatalogueEntry(preset).scopesSummary}
+                        </Text>
                       </View>
                       {preset.url && addedEndpoints.has(preset.url) ? (
                         <Text style={styles.secondary}>{t`Added`}</Text>
@@ -695,6 +701,53 @@ export default function Integrations() {
                     onPress={() => setVisibleCount((count) => count + CONNECTION_CATALOG_PAGE_SIZE)}
                     prominence="secondary"
                   />
+                ) : null}
+
+                {!category && ((catalogReady && catalog.length === 0) || catalogError) ? (
+                  <View style={styles.catalogStack}>
+                    <Text style={styles.sectionTitle}>{t`More ways to connect`}</Text>
+                    {filterCatalogueEntries(
+                      buildIntegrationCatalogue({
+                        presets: sourcePresets,
+                        managedCatalogAvailable: catalog.length > 0,
+                      }).customEntries,
+                      query,
+                    ).map((entry) => (
+                      <View key={entry.id} style={styles.row}>
+                        <PluginIcon name={entry.name} size={LOGO_SIZE} />
+                        <View style={styles.grow}>
+                          <Text numberOfLines={1} style={styles.title}>
+                            {entry.name}
+                          </Text>
+                          <Text numberOfLines={2} style={styles.secondary}>
+                            {entry.description} · {entry.authLabel}
+                          </Text>
+                        </View>
+                        <NativeActionButton
+                          fill={false}
+                          label={t`Add`}
+                          accessibilityLabel={t`Add ${ph({ name: entry.name })}`}
+                          onPress={() =>
+                            startAdding(
+                              addOptions.find(
+                                (option) =>
+                                  option.id ===
+                                  (entry.connectKind === "openapi"
+                                    ? "api"
+                                    : entry.connectKind === "graphql"
+                                      ? "graphql"
+                                      : "mcp"),
+                              ),
+                            )
+                          }
+                          prominence="secondary"
+                        />
+                      </View>
+                    ))}
+                    <Text style={styles.secondary}>
+                      {t`No managed app catalog is available on this server. A server operator can enable one with COMPOSIO_API_KEY, or PIPEDREAM_CLIENT_ID, PIPEDREAM_CLIENT_SECRET, PIPEDREAM_PROJECT_ID and PIPEDREAM_ENVIRONMENT. The apps above connect directly with your own account.`}
+                    </Text>
+                  </View>
                 ) : null}
 
                 {catalogReady || catalogError ? (

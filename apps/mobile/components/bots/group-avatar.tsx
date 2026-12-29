@@ -57,6 +57,7 @@ export const GroupAvatar = memo(function GroupAvatar({
         identity={firstMember.botId ?? firstMember.name}
         size={size}
         status={firstMember.status}
+        motion="lazy"
       />
     );
   }
@@ -87,6 +88,7 @@ export const GroupAvatar = memo(function GroupAvatar({
             identity={member.botId ?? member.name}
             size={miniSize}
             status={member.status}
+            motion="lazy"
           />
         </View>
       ))}

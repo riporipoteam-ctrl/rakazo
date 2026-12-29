@@ -13,6 +13,7 @@ import { Alert, AppState, Platform, Text, View } from "react-native";
 import { AvatarPackPicker } from "../../components/bots/avatar-pack-picker";
 import { supportsComposerHardwareEnter } from "../../components/composer/composer-keyboard";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
+import { AppUpdatesSettings } from "../../components/settings/app-updates";
 import {
   SettingsGroup,
   SettingsLabel,
@@ -501,6 +502,7 @@ export default function General() {
           title={t`AI data sharing`}
         />
       </SettingsGroup>
+      <AppUpdatesSettings />
     </SettingsScreen>
   );
 }

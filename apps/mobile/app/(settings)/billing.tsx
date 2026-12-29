@@ -29,6 +29,7 @@ import { computerUsageDetails, tierComputerDescription } from "@rakazo/i18n/comp
 import { useIsFocused, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Platform, ScrollView, Share, StyleSheet } from "react-native";
+import { JoltsUsageGroup } from "../../components/settings/jolts-usage-group";
 import {
   SettingsGroup,
   SettingsRow,
@@ -234,6 +235,7 @@ export default function BillingScreen() {
       contentContainerStyle={[styles.content, stacked && styles.compactContent]}
       contentInsetAdjustmentBehavior="automatic"
     >
+      <JoltsUsageGroup />
       <SettingsGroup>
         <SettingsRow
           title={t`Plan`}
@@ -252,7 +254,7 @@ export default function BillingScreen() {
                 : plan === "credits"
                   ? status.planUsage
                     ? t`AI included`
-                    : t`Rakazo credits`
+                    : t`jolts credits`
                   : t`None`
           }
         />
@@ -545,7 +547,7 @@ export default function BillingScreen() {
           hasOwnModel !== false &&
           (status.balanceUsd ?? 0) > 0 ? (
             <SettingsRow
-              title={t`Use Rakazo credits`}
+              title={t`Use jolts credits`}
               disabled={pending || !status.creditPurchasesEnabled}
               onPress={() =>
                 action(async (send) => {

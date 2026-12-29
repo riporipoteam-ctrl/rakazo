@@ -14,7 +14,7 @@ import * as Updates from "expo-updates";
 import type { AppStateStatus } from "react-native";
 import { Alert, AppState, Linking, Platform } from "react-native";
 import { androidInstallSource } from "../platform/install-source";
-import { configureClientBuild } from "./api";
+import { configureClientBuild, currentApiBase } from "./api";
 
 /** Foreground returns closer together than this reuse the last update check. */
 export const FOREGROUND_UPDATE_CHECK_MS = 15 * 60_000;
@@ -131,7 +131,7 @@ async function androidUpdateUrl(): Promise<string> {
   return new Promise((resolve) => {
     Alert.alert(
       t`Update required`,
-      t`Choose where you installed Rakazo.`,
+      t`Choose where you installed jolts.`,
       [
         { text: t`Google Play`, onPress: () => resolve(ANDROID_APP_STORE_URL) },
         { text: t`GitHub APK`, onPress: () => resolve(ANDROID_APK_URL) },
@@ -200,4 +200,89 @@ export function watchForegroundUpdates(now: () => number = Date.now): () => void
     void downloadUpdate().catch(() => undefined);
   });
   return () => subscription.remove();
+}
+
+/** What Settings shows about the running bundle and the update channel. */
+export interface CurrentUpdateInfo {
+  enabled: boolean;
+  runtimeVersion: string | null;
+  updateId: string | null;
+  isEmbeddedLaunch: boolean;
+  createdAt: string | null;
+}
+
+export function currentUpdateInfo(): CurrentUpdateInfo {
+  try {
+    return {
+      enabled: Updates.isEnabled,
+      runtimeVersion: Updates.runtimeVersion ?? null,
+      updateId: Updates.updateId ?? null,
+      isEmbeddedLaunch: Updates.isEmbeddedLaunch,
+      createdAt:
+        Updates.createdAt instanceof Date && !Number.isNaN(Updates.createdAt.getTime())
+          ? Updates.createdAt.toISOString()
+          : null,
+    };
+  } catch {
+    return {
+      enabled: false,
+      runtimeVersion: null,
+      updateId: null,
+      isEmbeddedLaunch: true,
+      createdAt: null,
+    };
+  }
+}
+
+export type ManualUpdateResult =
+  | { kind: "downloaded" }
+  | { kind: "rollback-downloaded" }
+  | { kind: "up-to-date" }
+  | { kind: "disabled" }
+  | { kind: "failed"; message: string };
+
+/**
+ * Settings' "Check for updates": ask the update server now and download what
+ * it offers. A downloaded update applies on the next launch, or immediately
+ * via `restartForDownloadedUpdate`. Unlike the launch/foreground checks this
+ * reports failure honestly instead of swallowing it.
+ */
+export async function checkForUpdatesManually(): Promise<ManualUpdateResult> {
+  if (!Updates.isEnabled) return { kind: "disabled" };
+  try {
+    const outcome = await downloadUpdate();
+    if (outcome === "update") return { kind: "downloaded" };
+    if (outcome === "rollback") return { kind: "rollback-downloaded" };
+    return { kind: "up-to-date" };
+  } catch (error) {
+    return {
+      kind: "failed",
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+/** Restart the JS runtime onto a downloaded update. False when reload is unavailable. */
+export async function restartForDownloadedUpdate(): Promise<boolean> {
+  return reloadBundle();
+}
+
+/** The server's view: newest OTA for this runtime and newest native release. */
+export interface ServerUpdateInfo {
+  update: { id: string; version: string | null; createdAt: string | null } | null;
+  nativeRelease: { version: string; runtimeVersion: string } | null;
+  requiresNativeUpdate: boolean;
+}
+
+export async function fetchServerUpdateInfo(): Promise<ServerUpdateInfo | null> {
+  const runtimeVersion = currentUpdateInfo().runtimeVersion;
+  if (!runtimeVersion) return null;
+  try {
+    const url = `${currentApiBase()}/api/updates/info?platform=${Platform.OS}&runtimeVersion=${encodeURIComponent(runtimeVersion)}`;
+    const response = await fetch(url, { headers: { accept: "application/json" } });
+    if (!response.ok) return null;
+    return (await response.json()) as ServerUpdateInfo;
+  } catch {
+    return null;
+  }
 }

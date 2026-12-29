@@ -1409,7 +1409,7 @@ it("collapses and reorders an account from its heading and long-press menu", () 
 
   render(
     <AccountHeading
-      title={{ server: "Rakazo", email: "me@example.com" }}
+      title={{ server: "jolts", email: "me@example.com" }}
       collapsed
       count={4}
       canMoveUp={false}
@@ -1421,7 +1421,7 @@ it("collapses and reorders an account from its heading and long-press menu", () 
     />,
   );
   const collapsedHeading = container.querySelector<HTMLElement>("button")!;
-  expect(collapsedHeading.getAttribute("aria-label")).toBe("Expand Rakazo me@example.com");
+  expect(collapsedHeading.getAttribute("aria-label")).toBe("Expand jolts me@example.com");
   expect(collapsedHeading.getAttribute("aria-expanded")).toBe("false");
   expect(collapsedHeading.dataset.value).toBe("4");
   expect(ui.rowMenus.at(-1)?.actions.map((action) => action.id)).toEqual(["toggle", "move-down"]);

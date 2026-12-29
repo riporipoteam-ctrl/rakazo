@@ -107,21 +107,55 @@ export default ({ config, projectRoot }: ConfigContext): ExpoConfig => {
     }
   }
 
+  // Self-hosted OTA updates: the API serves the expo-updates manifest itself
+  // (docs/mobile-updates.md), so JavaScript/asset updates need no EAS Update.
+  // EXPO_PUBLIC_UPDATES_URL wins when set. A self-signed build (own bundle id,
+  // no Expo project) would otherwise have updates detached above, so it derives
+  // the manifest URL from the API it already talks to: that build is the last
+  // manual download for JS/asset changes. Upstream/EAS builds are untouched.
+  const selfHostedUpdatesUrl = resolveSelfHostedUpdatesUrl(
+    env("EXPO_PUBLIC_UPDATES_URL"),
+    movedOffUpstreamBundle && !ownProjectId ? env("EXPO_PUBLIC_API_URL") : undefined,
+  );
+  if (selfHostedUpdatesUrl) {
+    result = {
+      ...result,
+      updates: {
+        ...result.updates,
+        enabled: true,
+        url: selfHostedUpdatesUrl,
+        // Check on every launch and again on foreground (client-update.ts);
+        // never block launch waiting for the network: a downloaded update
+        // applies on the next launch, or at once from Settings.
+        checkAutomatically: "ON_LOAD",
+        fallbackToCacheTimeout: 0,
+      },
+      extra: { ...result.extra, updatesUrl: selfHostedUpdatesUrl },
+    };
+  }
+
   // A build carrying the certificate rejects any update not signed with its private key.
-  // Skip upstream's certificate when the build targets its own Expo project.
+  // Skip upstream's certificate when the build targets its own Expo project, and on
+  // self-hosted updates (upstream's key cannot sign our manifests): those builds pin
+  // their own certificate via RAKAZO_UPDATES_CERTIFICATE, or rely on HTTPS alone.
+  const ownCertificate = env("RAKAZO_UPDATES_CERTIFICATE");
+  const certificate = ownCertificate ?? (selfHostedUpdatesUrl ? undefined : UPDATES_CERTIFICATE);
   if (
-    !movedOffUpstreamProject &&
+    certificate &&
+    (ownCertificate || !movedOffUpstreamProject) &&
     result.updates?.url &&
-    existsSync(path.join(projectRoot, UPDATES_CERTIFICATE))
+    existsSync(path.join(projectRoot, certificate))
   ) {
     result = {
       ...result,
       updates: {
         ...result.updates,
-        codeSigningCertificate: UPDATES_CERTIFICATE,
+        codeSigningCertificate: certificate,
         codeSigningMetadata: { keyid: "main", alg: "rsa-v1_5-sha256" },
       },
     };
+  } else if (ownCertificate && !existsSync(path.join(projectRoot, ownCertificate))) {
+    throw new Error(`RAKAZO_UPDATES_CERTIFICATE does not exist: ${ownCertificate}`);
   }
 
   const rpId = passkeyRpId(process.env.EXPO_PUBLIC_API_URL);
@@ -245,6 +279,35 @@ function passkeyRpId(apiUrl: string | undefined): string | null {
 function env(name: string): string | undefined {
   const value = process.env[name]?.trim();
   return value || undefined;
+}
+
+/**
+ * The self-hosted update manifest URL: an explicit EXPO_PUBLIC_UPDATES_URL, or
+ * `<api>/api/updates/manifest` derived from the build's API URL. HTTPS only
+ * (plain HTTP is accepted for a loopback dev server), because an unsigned
+ * manifest is only as trustworthy as its transport.
+ */
+function resolveSelfHostedUpdatesUrl(
+  explicit: string | undefined,
+  apiUrl: string | undefined,
+): string | undefined {
+  const candidate =
+    explicit ?? (apiUrl ? `${apiUrl.replace(/\/+$/, "")}/api/updates/manifest` : undefined);
+  if (!candidate) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    throw new Error("EXPO_PUBLIC_UPDATES_URL must be a valid URL.");
+  }
+  const loopback =
+    isLoopbackHost(normalizeHost(parsed.hostname)) || isLoopbackAddress(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) {
+    throw new Error(
+      "EXPO_PUBLIC_UPDATES_URL must use HTTPS (HTTP only for a loopback dev server).",
+    );
+  }
+  return candidate;
 }
 
 /** Moves EAS's iOS extension bundle IDs and share app group onto a self-signed bundle ID. */

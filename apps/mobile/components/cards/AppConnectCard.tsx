@@ -6,6 +6,7 @@ import {
   appConnectedInput,
   appConnectRequest,
   appConnectState,
+  installScopeLabel,
   mcpPresetForBlock,
   mcpPresetFormState,
   mcpPresetInstallInput,
@@ -336,7 +337,9 @@ export function AppConnectCard({
                   ? (!multiple && choosing && choosing.label) || t`Choose an account`
                   : actionable && adding
                     ? t`Add another account`
-                    : view.description}
+                    : block.installScope
+                      ? `${view.description} · ${installScopeLabel(block.installScope)}`
+                      : view.description}
           </Text>
         </View>
         {!view.showAuthorize ? (

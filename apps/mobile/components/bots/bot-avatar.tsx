@@ -167,26 +167,52 @@ export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
 
 function AvatarFace(props: BotAvatarProps) {
   const portrait = illustratedAvatar(props.avatarSet, props.color, props.identity || props.color);
-  if (portrait) {
-    const { size = 54, muted = false, status } = props;
-    const writing = props.composing || props.activity === "writing";
-    if (writing && props.motion === "running") return <ActivityDots typing size={size} />;
-    return (
-      <View style={{ width: size, height: size }}>
-        <AvatarArtwork xml={portrait} size={size} />
-        <AvatarBadges
-          size={size}
-          working={isRunWorking(status) && !writing}
-          muted={muted}
-          starred={!!props.isPrimary}
-        />
-      </View>
-    );
-  }
+  if (portrait) return <IllustratedBotAvatar {...props} xml={portrait} />;
   if (usesLogoAvatar(props)) {
     return <RakazoBotAvatar {...props} />;
   }
   return <LegacyBotAvatar {...props} />;
+}
+
+/**
+ * An illustrated portrait has no separate eyes to move, so the whole head plays the
+ * life clips: tilts, glances and bobs while working or waiting, a brief happy bob
+ * when done, blinking only under Reduce Motion (the clock parks it). Writing keeps
+ * the working motion instead of morphing a portrait into typing dots, except on
+ * the running activity mark, which is the dots themselves.
+ */
+function IllustratedBotAvatar(props: BotAvatarProps & { xml: string }) {
+  const { size = 54, muted = false, status, motion = "static" } = props;
+  const writing = props.composing || props.activity === "writing";
+  const state = avatarLifeState(status, false);
+  const onScreen = useAvatarOnScreen();
+  const reducedMotion = useReducedMotion();
+  const settling = useSettling(state);
+  const clock = avatarClock({
+    mode: motion,
+    onScreen,
+    hasEyes: true,
+    size,
+    state,
+    settling,
+    reducedMotion,
+  });
+  const life = useLife(state, clock, size, motion, props.identity || props.color);
+  const bodyStyle = useBodyStyle(life, size);
+  if (writing && motion === "running") return <ActivityDots typing size={size} />;
+  return (
+    <View style={{ width: size, height: size }}>
+      <Animated.View style={[{ width: size, height: size }, bodyStyle]}>
+        <AvatarArtwork xml={props.xml} size={size} />
+      </Animated.View>
+      <AvatarBadges
+        size={size}
+        working={isRunWorking(status) && !writing}
+        muted={muted}
+        starred={!!props.isPrimary}
+      />
+    </View>
+  );
 }
 
 function RakazoBotAvatar({
@@ -359,7 +385,8 @@ function LegacyBotAvatar({
   const clock = avatarClock({
     mode: motion,
     onScreen,
-    hasEyes: parsed.kind !== "image",
+    // A photo has no eyes to move, but the whole picture plays the head motion.
+    hasEyes: true,
     size,
     state,
     settling,
@@ -370,18 +397,21 @@ function LegacyBotAvatar({
   const bodyStyle = useBodyStyle(life, size);
   const picture =
     parsed.kind === "image" && parsed.imageUrl ? (
-      <View
-        style={{
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          overflow: "hidden",
-          // A plain circle holds the photo's place while it loads, or if it fails to.
-          backgroundColor: tokens.secondary,
-        }}
+      <Animated.View
+        style={[
+          {
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            overflow: "hidden",
+            // A plain circle holds the photo's place while it loads, or if it fails to.
+            backgroundColor: tokens.secondary,
+          },
+          bodyStyle,
+        ]}
       >
         <Image source={{ uri: parsed.imageUrl }} style={{ width: size, height: size }} />
-      </View>
+      </Animated.View>
     ) : parsed.kind === "shape" ? (
       <ShippedShapeAvatar
         color={parsed.color}
@@ -404,8 +434,12 @@ function LegacyBotAvatar({
   const avatar = (
     <View style={{ width: size, height: size }}>
       {picture}
-      {parsed.kind !== "image" && clock !== "still" ? (
-        <ThinkingDots color={fillColor} size={size} life={life} />
+      {clock !== "still" ? (
+        <ThinkingDots
+          color={parsed.kind === "image" ? tokens.mutedForeground : fillColor}
+          size={size}
+          life={life}
+        />
       ) : null}
       <AvatarBadges size={size} working={isWorking} muted={muted} starred={!!isPrimary} />
     </View>

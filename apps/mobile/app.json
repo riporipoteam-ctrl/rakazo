@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "Rakazo",
+    "name": "jolts",
     "slug": "rakazo",
     "owner": "inbox-zero",
-    "scheme": "rakazo",
+    "scheme": ["jolts", "rakazo"],
     "version": "1.0.35",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
@@ -26,29 +26,29 @@
         "expo-audio",
         {
           "enableBackgroundPlayback": false,
-          "microphonePermission": "Rakazo uses the microphone for voice calls and to record meetings, including while the screen is locked."
+          "microphonePermission": "jolts uses the microphone for voice calls and to record meetings, including while the screen is locked."
         }
       ],
       [
         "expo-speech-recognition",
         {
-          "speechRecognitionPermission": "Rakazo turns your speech into messages during voice calls.",
-          "microphonePermission": "Rakazo uses the microphone for voice calls and to record meetings, including while the screen is locked."
+          "speechRecognitionPermission": "jolts turns your speech into messages during voice calls.",
+          "microphonePermission": "jolts uses the microphone for voice calls and to record meetings, including while the screen is locked."
         }
       ],
       "expo-localization",
       [
         "expo-media-library",
         {
-          "savePhotosPermission": "Rakazo saves photos and videos you download from Artifacts to your photo library.",
+          "savePhotosPermission": "jolts saves photos and videos you download from Artifacts to your photo library.",
           "granularPermissions": []
         }
       ],
       [
         "expo-calendar",
         {
-          "calendarPermission": "Allow Rakazo to read and add events in calendars you choose for your bots.",
-          "remindersPermission": "Allow Rakazo to create and complete reminders in lists you choose for your bots."
+          "calendarPermission": "Allow jolts to read and add events in calendars you choose for your bots.",
+          "remindersPermission": "Allow jolts to create and complete reminders in lists you choose for your bots."
         }
       ],
       "@react-native-vector-icons/ionicons",
@@ -62,9 +62,9 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Rakazo uses your photo library so you can attach images to a bot message.",
-          "cameraPermission": "Rakazo uses the camera so you can attach photos to a bot message.",
-          "microphonePermission": "Rakazo uses the microphone for voice calls and to record meetings, including while the screen is locked."
+          "photosPermission": "jolts uses your photo library so you can attach images to a bot message.",
+          "cameraPermission": "jolts uses the camera so you can attach photos to a bot message.",
+          "microphonePermission": "jolts uses the microphone for voice calls and to record meetings, including while the screen is locked."
         }
       ],
       "./plugins/with-share-extension",
@@ -145,9 +145,9 @@
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
-        "NSCameraUsageDescription": "Rakazo uses the camera so you can attach photos to a bot message.",
-        "NSPhotoLibraryUsageDescription": "Rakazo uses your photo library so you can attach images to a bot message.",
-        "NSLocalNetworkUsageDescription": "Rakazo connects to a self-hosted Rakazo server on your local network.",
+        "NSCameraUsageDescription": "jolts uses the camera so you can attach photos to a bot message.",
+        "NSPhotoLibraryUsageDescription": "jolts uses your photo library so you can attach images to a bot message.",
+        "NSLocalNetworkUsageDescription": "jolts connects to a self-hosted jolts server on your local network.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },

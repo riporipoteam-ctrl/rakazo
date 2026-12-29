@@ -179,9 +179,8 @@ const WEB_ENV = [
 ];
 
 const downloadFailed = () =>
-  t("Downloading Rakazo failed. Check the internet connection, then retry.");
-const servicesFailed = () =>
-  t("Rakazo services did not start. Check the output below, then retry.");
+  t("Downloading jolts failed. Check the internet connection, then retry.");
+const servicesFailed = () => t("jolts services did not start. Check the output below, then retry.");
 
 export class NativeStackController extends StackLifecycle {
   private background: AbortController | null = null;
@@ -341,7 +340,7 @@ export class NativeStackController extends StackLifecycle {
     this.push({ type: "check-start" });
     if (!this.claimStack()) {
       throw new StartFailure(servicesFailed(), [
-        "Another Rakazo app manages this Mac’s server. Quit that app before starting it here.",
+        "Another jolts app manages this Mac’s server. Quit that app before starting it here.",
       ]);
     }
     await this.stopServices();
@@ -631,7 +630,7 @@ export class NativeStackController extends StackLifecycle {
     let existing = await this.inspectDatabase(cli, signal);
     if (existing === null && ports.database !== undefined && ports.database !== holder) {
       throw new StartFailure(
-        t("Your Rakazo data is in a different computer runtime. Quit the one running, then retry."),
+        t("Your jolts data is in a different computer runtime. Quit the one running, then retry."),
       );
     }
     if (ports.database === undefined) {

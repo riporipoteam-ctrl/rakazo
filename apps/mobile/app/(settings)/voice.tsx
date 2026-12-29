@@ -694,6 +694,11 @@ export default function VoiceSettings() {
           {t`System voice quality varies by device. Connect a voice provider for better calls.`}
         </Text>
       ) : null}
+      {status?.usage && !showingDevice ? (
+        <Text style={styles.note}>
+          {t`Free voice messages: ${Math.max(0, status.usage.dayLimit - status.usage.dayUsed)} of ${status.usage.dayLimit} left today, ${Math.max(0, status.usage.weekLimit - status.usage.weekUsed)} of ${status.usage.weekLimit} left this week.`}
+        </Text>
+      ) : null}
       {/* Connections belong to the account, so a space never removes them. */}
       {hiddenSelfHosted && scope === "account" ? (
         <NativeActionButton

@@ -36,13 +36,17 @@ const rn = vi.hoisted(() => {
 vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule }));
 vi.mock("expo-updates", () => updates);
 vi.mock("react-native", () => rn);
-vi.mock("./api", () => ({ configureClientBuild: vi.fn() }));
+vi.mock("./api", () => ({
+  configureClientBuild: vi.fn(),
+  currentApiBase: () => "https://api.example.com",
+}));
 
 import { ANDROID_APK_URL, ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
 import {
   applyAvailableUpdate,
   applyRequiredUpdate,
   canReloadForRecovery,
+  checkForUpdatesManually,
   clientBuildHeaders,
   FOREGROUND_UPDATE_CHECK_MS,
   mobileClientBuild,
@@ -310,5 +314,24 @@ describe("error boundary recovery", () => {
     updates.isEnabled = false;
     expect(canReloadForRecovery()).toBe(false);
     expect(await reloadAppForRecovery()).toBe(false);
+  });
+});
+
+describe("manual update check (Settings)", () => {
+  it("reports downloaded, up-to-date, disabled and failed honestly", async () => {
+    updates.isEnabled = true;
+    updates.checkForUpdateAsync.mockResolvedValueOnce({ isAvailable: true });
+    expect(await checkForUpdatesManually()).toEqual({ kind: "downloaded" });
+    expect(updates.fetchUpdateAsync).toHaveBeenCalled();
+
+    updates.checkForUpdateAsync.mockResolvedValueOnce({ isAvailable: false });
+    expect(await checkForUpdatesManually()).toEqual({ kind: "up-to-date" });
+
+    updates.checkForUpdateAsync.mockRejectedValueOnce(new Error("offline"));
+    expect(await checkForUpdatesManually()).toEqual({ kind: "failed", message: "offline" });
+
+    updates.isEnabled = false;
+    expect(await checkForUpdatesManually()).toEqual({ kind: "disabled" });
+    updates.isEnabled = true;
   });
 });

@@ -83,7 +83,7 @@ describe("desktop deep-link events", () => {
       isOpening,
       reopen,
       onClosedPageServer,
-      launch: (...argv: string[]) => app.emit("second-instance", {}, ["Rakazo", ...argv]),
+      launch: (...argv: string[]) => app.emit("second-instance", {}, ["jolts", ...argv]),
       openUrl: (url: string) => {
         const preventDefault = vi.fn();
         app.emit("open-url", { preventDefault }, url);
@@ -170,7 +170,7 @@ describe("desktop deep-link events", () => {
   });
 
   it("defers Point and Ask until startup, then activates without reopening the app", () => {
-    const events = listen(["Rakazo", "--point-ask"]);
+    const events = listen(["jolts", "--point-ask"]);
     const activate = vi.fn();
     events.launch("--point-ask");
     events.finishStartup(activate);
@@ -181,7 +181,7 @@ describe("desktop deep-link events", () => {
   });
 
   it("opens a cold-start argument once startup finishes", () => {
-    const events = listen(["Rakazo", "rakazo://app/cold"]);
+    const events = listen(["jolts", "rakazo://app/cold"]);
     const win = fakeWindow();
     desktop.mainWindow = win;
     desktop.currentTargetUrl = "https://rakazo.example";
@@ -266,7 +266,7 @@ describe("desktop deep-link events", () => {
     const query = "?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example%2Fapp&code=code_1";
 
     app.emit("open-url", { preventDefault: vi.fn() }, `rakazo://sso${query}`);
-    app.emit("second-instance", {}, ["Rakazo.exe", `rakazo://sso/${query}`]);
+    app.emit("second-instance", {}, ["jolts.exe", `rakazo://sso/${query}`]);
     expect(onSsoLink).toHaveBeenCalledTimes(2);
     expect(onSsoLink).toHaveBeenLastCalledWith({
       nonce: "6f1c",
@@ -289,7 +289,7 @@ describe("desktop deep-link events", () => {
       Pick<App, "on" | "relaunch">;
     const reopen = vi.fn();
     registerDeepLinkHandlers(app, {
-      initialArgv: ["Rakazo.exe", "--point-ask", "rakazo://app/old-bot"],
+      initialArgv: ["jolts.exe", "--point-ask", "rakazo://app/old-bot"],
       isOpening: () => false,
       reopen,
       onClosedPageServer: vi.fn(),
@@ -298,12 +298,12 @@ describe("desktop deep-link events", () => {
     desktop.quitting = true;
     desktop.installingUpdate = true;
     try {
-      app.emit("second-instance", {}, ["Rakazo.exe"]);
+      app.emit("second-instance", {}, ["jolts.exe"]);
       expect(relaunch).not.toHaveBeenCalled();
 
       desktop.installingUpdate = false;
-      app.emit("second-instance", {}, ["Rakazo.exe", "rakazo://app/new-bot"]);
-      app.emit("second-instance", {}, ["Rakazo.exe"]);
+      app.emit("second-instance", {}, ["jolts.exe", "rakazo://app/new-bot"]);
+      app.emit("second-instance", {}, ["jolts.exe"]);
       expect(relaunch).toHaveBeenCalledOnce();
       expect(relaunch).toHaveBeenCalledWith({ args: ["rakazo://app/new-bot"] });
       expect(reopen).not.toHaveBeenCalled();

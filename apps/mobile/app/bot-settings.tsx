@@ -709,7 +709,7 @@ function BotSettings() {
               {thinkingOptions.length && !lockedModelLabel ? (
                 <MenuPicker
                   choices={thinkingChoices}
-                  label={t`Thinking`}
+                  label={t`Effort`}
                   disabled={!canEdit}
                   onChange={(level) =>
                     setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")

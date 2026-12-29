@@ -261,7 +261,7 @@ function ModelSettingsForm(route: ModelRoute) {
             disabled={pending}
           />
           <MenuPicker
-            label={t`Thinking`}
+            label={t`Effort`}
             choices={thinkingLevels.map((level) => ({
               key: level,
               label: thinkingLevelLabel(level),

@@ -1,8 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ThinkingLevel } from "@rakazo/contracts";
-import { botModelKey, botModelPick, botModelState } from "@rakazo/core";
+import {
+  botModelKey,
+  botModelPick,
+  botModelState,
+  joltsEffortStopIndex,
+  joltsEffortStops,
+} from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
-import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Alert, View } from "react-native";
 import { ModelPickerList } from "../components/models/model-picker-list";
@@ -13,7 +18,7 @@ import { connectableCliChoices, connectableCliHref } from "../lib/models/model-c
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
-/** A chat's model and thinking, opened from the composer; each change saves at once. */
+/** A chat's model and effort, opened from the composer; each change saves at once. */
 export default function ChatModelScreen() {
   const { t } = useLingui();
   const router = useRouter();
@@ -83,16 +88,20 @@ export default function ChatModelScreen() {
         state?.thinkingLevels.length || connectable ? (
           <View style={{ marginBottom: 20, gap: 20 }}>
             {state?.thinkingLevels.length ? (
-              <SettingsGroup label={t`Thinking`}>
+              <SettingsGroup label={t`Effort`}>
                 <MenuPicker
-                  label={t`Thinking`}
+                  label={t`Effort`}
                   showLabel={false}
                   disabled={save.pending}
-                  choices={state.thinkingLevels.map((level) => ({
-                    key: level,
-                    label: thinkingLevelLabel(level),
+                  choices={joltsEffortStops(state.thinkingLevels).map((stop) => ({
+                    key: stop.level,
+                    label: stop.label,
                   }))}
-                  value={thinking ?? ""}
+                  value={
+                    joltsEffortStops(state.thinkingLevels)[
+                      joltsEffortStopIndex(joltsEffortStops(state.thinkingLevels), thinking ?? "")
+                    ]?.level ?? ""
+                  }
                   onChange={(level) =>
                     save.run({ thinkingLevel: state.savedThinkingLevel(level as ThinkingLevel) })
                   }

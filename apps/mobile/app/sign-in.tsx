@@ -393,13 +393,13 @@ export default function SignIn() {
                   {resetSent || codeStep
                     ? t`Check your email`
                     : chooser
-                      ? t`Welcome to Rakazo`
+                      ? t`Welcome to jolts`
                       : presented && mode === "in"
                         ? t`Welcome back`
                         : mode === "up"
                           ? t`Create your account`
                           : mode === "in"
-                            ? t`Sign in to Rakazo`
+                            ? t`Sign in to jolts`
                             : t`Reset your password`}
                 </Text>
                 {chooser ? (
