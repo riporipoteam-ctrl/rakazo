@@ -1,0 +1,36 @@
+# Jolts Computer on a free Render web service (512 MB): same service as the
+# Hugging Face Space version, built from the repo root context. One browser
+# slot only — Chromium plus Node does not leave room for more in 512 MB.
+FROM node:22-bookworm-slim
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    chromium \
+    fonts-liberation \
+    fonts-noto-color-emoji \
+    ca-certificates \
+    tar \
+    bash \
+    coreutils \
+    git \
+    curl \
+    python3 \
+  && rm -rf /var/lib/apt/lists/*
+
+RUN useradd --create-home --uid 1000 jolts \
+  && mkdir -p /app/data \
+  && chown -R jolts:jolts /app
+
+WORKDIR /app
+COPY --chown=jolts:jolts infra/huggingface/jolts-computer/server.mjs ./server.mjs
+
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    COMPUTER_DATA_DIR=/app/data \
+    CHROMIUM_BIN=chromium \
+    COMPUTER_MAX_ACTIVE_BROWSERS=1 \
+    COMPUTER_MAX_BOTS=32
+
+USER jolts
+
+CMD ["node", "server.mjs"]

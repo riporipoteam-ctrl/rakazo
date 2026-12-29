@@ -1,37 +1,26 @@
-# Deploy to Render Blueprint. See infra/render/README.md.
-databases:
-  - name: rakazo-db
-    databaseName: rakazo
-    user: rakazo
-    plan: 0.5c-1g
-    postgresMajorVersion: "16"
-    # Reachable only from services on this account's private network.
-    ipAllowList: []
-
+# jolts free stack on Render: no card, no paid plans.
+# - jolts: API + worker + web in one free web service (512 MB, sleeps after
+#   15 min idle, ~1 min wake). Built from source, not the upstream image.
+# - jolts-computer: per-bot browser/workspace service, second free service.
+#   Both share the workspace's 750 free instance-hours/month.
+# Postgres is external (Neon free plan, no card): paste its connection
+# string as DATABASE_URL when the Blueprint asks. Render's own free
+# Postgres expires after 30 days, so it is deliberately not used.
+# No persistent disk on the free plan: DATA_DIR is ephemeral; accounts and
+# bots live in Postgres.
 services:
   - type: web
-    name: rakazo
+    name: jolts
     runtime: docker
-    plan: 1c-2g
-    dockerfilePath: ./infra/render/Dockerfile
+    plan: free
+    dockerfilePath: ./infra/render/Dockerfile.jolts
     dockerContext: .
-    # The API, worker and web share one disk, so there is exactly one instance.
     numInstances: 1
     healthCheckPath: /
     autoDeployTrigger: "off"
-    disk:
-      name: rakazo-data
-      mountPath: /data
-      sizeGB: 10
     envVars:
-      - key: OWNER_EMAIL
-        sync: false
-      - key: OWNER_PASSWORD
-        generateValue: true
       - key: DATABASE_URL
-        fromDatabase:
-          name: rakazo-db
-          property: connectionString
+        sync: false
       - key: BETTER_AUTH_SECRET
         generateValue: true
       - key: ENCRYPTION_KEY
@@ -40,10 +29,30 @@ services:
         generateValue: true
       - key: DATA_DIR
         value: /data
-      - key: PORT
-        value: "5173"
-      # The published release the image builds from; pin a vX.Y.Z tag to hold a version.
-      - key: RAKAZO_IMAGE_TAG
-        value: latest
-      - key: SANDBOX_MAX_COMPUTERS_PER_USER
-        value: "3"
+      - key: SIGNUPS_ENABLED
+        value: "true"
+      - key: SANDBOX_PROVIDER
+        value: huggingface
+      - key: HF_COMPUTER_URL
+        sync: false
+      - key: COMPUTER_SERVICE_SECRET
+        sync: false
+      # Optional, paste later in the Environment tab; app boots without them.
+      - key: GROQ_API_KEY
+        sync: false
+      - key: PI_DEFAULT_PROVIDER
+        value: groq
+      - key: FISH_API_KEY
+        sync: false
+  - type: web
+    name: jolts-computer
+    runtime: docker
+    plan: free
+    dockerfilePath: ./infra/render/Dockerfile.computer
+    dockerContext: .
+    numInstances: 1
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    envVars:
+      - key: COMPUTER_SERVICE_SECRET
+        generateValue: true
