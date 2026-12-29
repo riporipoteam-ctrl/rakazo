@@ -63,6 +63,7 @@ import { parseCreditCodes } from "./billing/credit-codes.js";
 import { MAX_API_KEYS_PER_ACCOUNT } from "./bot-access/api-key-routes.js";
 import type { DeploymentVoice } from "./voice/deployment-config.js";
 import { deploymentVoiceFromEnv } from "./voice/deployment-config.js";
+import { fishDeploymentVoiceFromEnv } from "./voice/fish-deployment.js";
 
 export interface AppEnv extends MessagingEnvironmentValues {
   firstAccountSetup?: boolean;
@@ -106,6 +107,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   encryptionKey: string;
   contentEncryption: boolean;
   dataDir: string;
+  /** Self-hosted mobile OTA updates directory (MOBILE_UPDATES_DIR). Default DATA_DIR/mobile-updates. */
+  mobileUpdatesDir?: string;
   /** Opt-in Pi JSONL session recording under DATA_DIR/pi-sessions. Default off. */
   piSessionRecording: boolean;
   /** Labs features this deployment turns on for every account. */
@@ -425,6 +428,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     encryptionKey: resolveEncryptionKey(source),
     contentEncryption: resolveContentEncryption(source),
     dataDir: source.DATA_DIR ?? "./data",
+    mobileUpdatesDir: source.MOBILE_UPDATES_DIR ?? `${source.DATA_DIR ?? "./data"}/mobile-updates`,
     piSessionRecording: source.PI_SESSION_RECORDING === "true",
     deploymentLabs: deploymentLabsFromEnv(source),
     userDevicesEnabled: parseEnvFlag("USER_DEVICES_ENABLED", source.USER_DEVICES_ENABLED, true),
@@ -450,10 +454,12 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       API_KEY_RATE_LIMIT.maxRequests,
       2_147_483_647,
     ),
-    deploymentVoice: deploymentVoiceFromEnv(
-      source.DEPLOYMENT_VOICE,
-      source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
-    ),
+    // An explicit DEPLOYMENT_VOICE wins; FISH_API_KEY alone gives included Fish Audio voice.
+    deploymentVoice:
+      deploymentVoiceFromEnv(
+        source.DEPLOYMENT_VOICE,
+        source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
+      ) ?? fishDeploymentVoiceFromEnv(source),
     voiceSummaryMinChars: voiceSummaryMinCharsFromEnv(source.VOICE_SUMMARY_MIN_CHARS),
     sandboxSupervisorUrl: source.SANDBOX_SUPERVISOR_URL ?? "http://127.0.0.1:7091",
     sandboxSupervisorToken:

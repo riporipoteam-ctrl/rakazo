@@ -1,4 +1,4 @@
-import { planLimitsReader, readMemberPlanLimits } from "@rakazo/adapters";
+import { planLimitsReader, readJoltsUsage, readMemberPlanLimits } from "@rakazo/adapters";
 import type { UsageRecord } from "@rakazo/contracts";
 import {
   ACCOUNT_EXPORT_PAGE_PATH,
@@ -290,6 +290,9 @@ export function contentRoutes(ctx: RouterContext) {
       }),
       breakdown: authed.usage.breakdown.handler(({ context, input }) =>
         readUsageBreakdown(deps.prisma, context.actor, input),
+      ),
+      jolts: authed.usage.jolts.handler(({ context }) =>
+        readJoltsUsage(deps.prisma, context.actor.userId),
       ),
     },
     export: {

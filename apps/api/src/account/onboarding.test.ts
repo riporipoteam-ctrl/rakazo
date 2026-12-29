@@ -1,3 +1,5 @@
+import type * as adapters from "@rakazo/adapters";
+import { spawnBot } from "@rakazo/adapters";
 import type * as db from "@rakazo/db";
 import { appendEventInTransaction } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -6,6 +8,7 @@ import {
   dismissFocus,
   managedAppCatalog,
   markAppConnected,
+  postMainBotTour,
   promptFocus,
 } from "./onboarding.js";
 
@@ -17,6 +20,15 @@ vi.mock("@rakazo/db", async (original) => ({
     return { id: "posted" };
   }),
   appendEventInTransaction: vi.fn(async () => ({ seq: 1 })),
+}));
+vi.mock("@rakazo/adapters", async (original) => ({
+  ...(await original<typeof adapters>()),
+  spawnBot: vi.fn(async (_deps: unknown, input: { name: string }) => ({
+    ok: true as const,
+    botId: `bot-${input.name.toLowerCase()}`,
+    name: input.name,
+    threadId: "thread-new",
+  })),
 }));
 // These transactions lock the thread row, which snapshot reads hold for up to 15s.
 const budget = { timeout: 20_000 };
@@ -32,13 +44,19 @@ function fixture(catalog: unknown[]) {
       create: vi.fn(async () => ({ id: "follow-up-run" })),
     },
     message: {
+      findFirst: vi.fn(async (): Promise<{ id: string } | null> => null),
       findMany: vi.fn(async () => [{ id: "choice", blocks: [{ kind: "choice", answerId: null }] }]),
       update: vi.fn(),
     },
   };
   const deps = {
     prisma: {
-      bot: { findFirst: vi.fn(async () => ({ id: "bot", thread: { id: "thread" } })) },
+      bot: {
+        findFirst: vi.fn(async ({ where }: { where: { name?: string } }) =>
+          where.name ? null : { id: "bot", name: "Main", thread: { id: "thread" } },
+        ),
+      },
+      user: { findUnique: vi.fn(async () => ({ name: "Ada Lovelace" })) },
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(tx)),
     },
     events: { notify: vi.fn() },
@@ -124,6 +142,53 @@ describe("promptFocus", () => {
     });
     await promptFocus(deps, actor, "bot");
     expect(posted).toEqual([]);
+  });
+});
+
+describe("main bot tour", () => {
+  it("posts the greeting, tour, and specialist choice into an empty thread", async () => {
+    const { deps, actor } = fixture([]);
+    await expect(postMainBotTour(deps, actor, "bot")).resolves.toBe(true);
+    expect(posted).toHaveLength(3);
+    const blocks = posted.flatMap((message) => message.blocks) as Array<{
+      kind: string;
+      text?: string;
+    }>;
+    expect(blocks[0]?.text).toContain("Hi Ada, welcome to jolts.");
+    expect(blocks.some((block) => block.kind === "choice")).toBe(true);
+  });
+
+  it("never posts a second tour into a thread that already has messages", async () => {
+    const { deps, actor, tx } = fixture([]);
+    tx.message.findFirst = vi.fn(async () => ({ id: "existing" })) as never;
+    await expect(postMainBotTour(deps, actor, "bot")).resolves.toBe(false);
+    expect(posted).toEqual([]);
+  });
+
+  it("creates the specialists the user picks on the welcome card", async () => {
+    const { deps, actor } = fixture([]);
+    vi.mocked(spawnBot).mockClear();
+    await expect(chooseFocus(deps, actor, "bot", "specialists:all")).resolves.toBe(true);
+    expect(vi.mocked(spawnBot).mock.calls.map(([, input]) => input.name)).toEqual([
+      "Researcher",
+      "Coder",
+      "Inbox",
+    ]);
+    expect(vi.mocked(spawnBot).mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({
+        spawnedBy: expect.objectContaining({ id: "bot", name: "Main" }),
+        color: "#2563EB",
+      }),
+    );
+    const blocks = posted.flatMap((message) => message.blocks) as Array<{ text?: string }>;
+    expect(blocks.at(-1)?.text).toContain("Researcher, Coder, Inbox are on the team");
+  });
+
+  it("creates nothing when the user picks not now", async () => {
+    const { deps, actor } = fixture([]);
+    vi.mocked(spawnBot).mockClear();
+    await expect(chooseFocus(deps, actor, "bot", "specialists:none")).resolves.toBe(true);
+    expect(spawnBot).not.toHaveBeenCalled();
   });
 });
 

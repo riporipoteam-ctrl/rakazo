@@ -30,6 +30,9 @@ vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Database>()),
   admitSpeech: vi.fn(async () => "speech-call"),
   settleSpeech: vi.fn(async () => {}),
+  voiceUsageRows: vi.fn(async () => [
+    { id: "speech-call", voiceMessageId: null, createdAt: new Date() },
+  ]),
   admitLiveSpeech: vi.fn(async () => ({ id: "speech-call", seconds: 10 })),
   fundableSpeechMicros: vi.fn(async () => 1000000),
 }));

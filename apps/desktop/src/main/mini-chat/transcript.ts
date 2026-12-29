@@ -63,7 +63,7 @@ function miniRow(message: ThreadMessage, userId: string): Row | undefined {
     if (!isDurableMessage(message)) return;
     if (!images.size) {
       const attachment = replyAttachment(message.blocks);
-      body = (attachment?.kind === "file" && attachment.name) || t("Open in Rakazo");
+      body = (attachment?.kind === "file" && attachment.name) || t("Open in jolts");
     }
   }
   const outgoing =
@@ -114,7 +114,7 @@ export function miniTranscript(
       if (!neighbor || messages.length === 0) {
         messages.push({
           id: item.row.id,
-          text: t("Open in Rakazo"),
+          text: t("Open in jolts"),
           outgoing: item.row.outgoing,
           overflow: true,
         });

@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import type { Actor, Bot } from "@rakazo/contracts";
+import type { Actor } from "@rakazo/contracts";
 import {
   signupSurveyAnalyticsText,
   signupSurveyAsksTeamSize,
@@ -11,11 +11,11 @@ import {
   chooseFocus,
   dismissFocus,
   markAppConnected,
+  postMainBotTour,
   promptFocus,
   startOnboarding,
 } from "../account/onboarding.js";
 import { getOnboardingChecklist } from "../account/onboarding-checklist.js";
-import { enqueueBotIntroRun } from "./bots.js";
 import type { RouterContext } from "./context.js";
 
 export function onboardingRoutes(ctx: RouterContext) {
@@ -24,7 +24,7 @@ export function onboardingRoutes(ctx: RouterContext) {
     analytics: deps.analytics,
     prisma: deps.prisma,
     createBot: repos.createBot,
-    introduce: (actor: Actor, bot: Bot) => enqueueBotIntroRun(deps, actor, bot),
+    greet: (actor: Actor, botId: string) => postMainBotTour(onboardingDeps, actor, botId),
     promptFocus: (actor: Actor, botId: string) => promptFocus(onboardingDeps, actor, botId),
   };
   return {

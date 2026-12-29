@@ -56,7 +56,6 @@ import {
   verifyModelServesAgents,
   withHostComputerScreen,
 } from "@rakazo/adapters";
-import type { AuthEnv } from "@rakazo/auth";
 import { createAuth, emailCopyAvailable, isBlockedAuthPath } from "@rakazo/auth";
 import type { ModelCredential } from "@rakazo/contracts";
 import { settleWithTimeout } from "@rakazo/core";
@@ -66,6 +65,7 @@ import {
   configureProviderTransactionPool,
   createDb,
   createPool,
+  createRepos,
   databaseOutage,
   parsePositiveInteger,
   runAsSystem,
@@ -83,6 +83,8 @@ import { Hono } from "hono";
 import { finishStalledOrganizationDeletions } from "./account/account-deletion.js";
 import { mountAccountImportRoute } from "./account/account-import-route.js";
 import { mountExportRoutes } from "./account/export-routes.js";
+import { ensureMainBotForUser } from "./account/first-bot.js";
+import { postMainBotTour, promptFocus } from "./account/onboarding.js";
 import { mountAuthCapabilities } from "./auth/auth-capabilities.js";
 import {
   authLibraryLogger,
@@ -156,6 +158,7 @@ import { afterSpaceDeparture } from "./spaces/space-departure.js";
 import { cspReportRoutes } from "./telemetry/csp-report.js";
 import { desktopSsoRoutes } from "./telemetry/desktop-sso.js";
 import { monitoringRoutes } from "./telemetry/monitoring.js";
+import { mountMobileUpdates } from "./updates/mobile-updates.js";
 import { createAppTriggerService, mountWebhookHttpRoutes } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
@@ -187,8 +190,6 @@ type CreateAppOverrides = Partial<AppEnv> &
   AppTestOverrides & {
     composio?: ComposioProvider;
     pipedream?: ManagedConnectorProvider;
-    /** Test-only password hasher override; defaults to Better Auth's built-in scrypt. */
-    passwordHasher?: AuthEnv["passwordHasher"];
   };
 
 async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
@@ -214,7 +215,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     web,
     browser,
     cloudAgent: cloudAgentOverride,
-    passwordHasher,
     now,
     ...envOverrides
   } = overrides;
@@ -428,7 +428,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     analytics,
     partnerProgram,
     passwordAuth: env.passwordAuth,
-    passwordHasher,
     breachedPasswordCheck: env.breachedPasswordCheck,
     oidc: env.oidc,
     social: env.social,
@@ -443,22 +442,39 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     email,
     logger: authLibraryLogger("auth.request.failed"),
     onEmailError,
-    afterSignIn:
-      email && emailCopyAvailable("welcome")
-        ? (userId, headers) =>
-            sendWelcomeEmail(
-              {
-                prisma,
-                email,
-                origin: env.authUrl,
-                secret: env.authSecret,
-                schedule: scheduleLifecycleEmail,
-                onError: emailErrorLogger("welcome email delivery failed"),
-              },
-              userId,
-              headers,
-            )
-        : undefined,
+    // The main bot exists before the home screen: created at signup, and for
+    // accounts without one, on their next sign-in. A failure never blocks
+    // sign-in; the client's first load retries through onboarding.firstBot.
+    afterSignIn: async (userId, headers) => {
+      const onboardingDeps = { prisma, events, connectors: stack.connector, jobs };
+      await bestEffort(
+        "ensure main bot at sign-in",
+        ensureMainBotForUser(
+          {
+            analytics,
+            prisma,
+            createBot: createRepos(prisma).createBot,
+            greet: (actor, botId) => postMainBotTour(onboardingDeps, actor, botId),
+            promptFocus: (actor, botId) => promptFocus(onboardingDeps, actor, botId),
+          },
+          userId,
+        ),
+      );
+      if (email && emailCopyAvailable("welcome")) {
+        await sendWelcomeEmail(
+          {
+            prisma,
+            email,
+            origin: env.authUrl,
+            secret: env.authSecret,
+            schedule: scheduleLifecycleEmail,
+            onError: emailErrorLogger("welcome email delivery failed"),
+          },
+          userId,
+          headers,
+        );
+      }
+    },
     extraOrigins: [...mobileAuthOrigins(env.nodeEnv), ...env.extraAuthOrigins],
     androidAppCertFingerprints: env.passkeyAndroidCertFingerprints,
     ...accountLifecycleHooks({
@@ -768,6 +784,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   mountBrowserSync(app, browserSyncDeps);
   mountScreenTarget(app, prisma, env.screenProxySecret);
   mountScriptAssets(app);
+  mountMobileUpdates(app, env.mobileUpdatesDir ?? `${env.dataDir}/mobile-updates`);
   mountBotAvatarFiles(app, prisma, async (request) => (await readSession(request, true))?.user.id);
   mountSharedPages(app, { prisma, artifacts }, requestClientIp);
   mountPageAppRoutes(app, { ...routerDeps, sessionActor }, requestClientIp);

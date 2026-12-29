@@ -12,55 +12,55 @@ const actor: Actor = {
   isDeploymentOwner: false,
 };
 
-type Row = { id: string };
-
 function fixture(
   options: {
-    candidates?: { id: string; spawnKey: string | null }[];
-    bot?: Row;
-    group?: Row;
-    deletion?: Row;
+    candidates?: { id: string; spawnKey: string | null; archivedAt?: Date | null }[];
+    deletion?: { id: string };
     created?: string;
-    madeSpaces?: string[];
+    personal?: boolean;
   } = {},
 ) {
   const deps = {
     analytics: { capture: vi.fn() },
     prisma: {
       bot: {
-        findMany: vi.fn(async () => options.candidates ?? []),
-        findFirst: vi.fn(async () => options.bot ?? null),
+        findMany: vi.fn(async () =>
+          (options.candidates ?? []).map((bot) => ({ archivedAt: null, ...bot })),
+        ),
+        findFirst: vi.fn(async () => null),
       },
-      chatGroup: { findFirst: vi.fn(async () => options.group ?? null) },
+      chatGroup: { findFirst: vi.fn(async () => null) },
       space: {
-        findFirst: vi.fn(async () => ({ id: actor.spaceId })),
-        findMany: vi.fn(async () => (options.madeSpaces ?? []).map((id) => ({ id }))),
+        findFirst: vi.fn(async () => (options.personal === false ? null : { id: actor.spaceId })),
+        findMany: vi.fn(async () => []),
       },
       botDeletion: {
-        findFirst: vi.fn(async ({ where }: { where: { id?: string } }) =>
-          where.id && where.id !== options.deletion?.id ? null : (options.deletion ?? null),
-        ),
+        findFirst: vi.fn(async () => options.deletion ?? null),
       },
+      user: { findUnique: vi.fn(async () => ({ email: actor.email, deactivatedAt: null })) },
     },
     createBot: vi.fn(
       async (_actor: Actor, _input: { spawnKey?: string }) =>
-        ({ id: options.created ?? "chief-new" }) as Bot,
+        ({ id: options.created ?? "main-new" }) as Bot,
     ),
-    introduce: vi.fn(async () => undefined),
+    greet: vi.fn(async () => true),
     promptFocus: vi.fn(async () => undefined),
   };
   return { deps, run: (owner = actor) => ensureFirstBot(deps as unknown as FirstBotDeps, owner) };
 }
 
 describe("ensureFirstBot", () => {
-  it("creates and greets a private Rakazo in a Space that never held a chat", async () => {
+  it("creates Main, the chief of staff, and greets with the tour", async () => {
     const { deps, run } = fixture();
-    await expect(run()).resolves.toEqual({ botId: "chief-new" });
+    await expect(run()).resolves.toEqual({ botId: "main-new" });
     expect(deps.createBot).toHaveBeenCalledWith(
       actor,
       expect.objectContaining({
-        name: "Rakazo",
+        name: "Main",
+        description: expect.stringContaining("chief of staff"),
+        instructions: expect.stringContaining("spawn_bot"),
         dailyCheckIns: false,
+        fleetManagement: true,
         color: "#FF781C",
         conversationMode: "private",
         spawnKey: FIRST_BOT_SPAWN_KEY,
@@ -69,23 +69,29 @@ describe("ensureFirstBot", () => {
     expect(deps.analytics.capture).toHaveBeenCalledWith(
       actor.userId,
       { name: "primary_bot_created" },
-      { id: "chief-new", at: expect.any(Date) },
+      { id: "main-new", at: expect.any(Date) },
     );
-    expect(deps.introduce).toHaveBeenCalledWith(actor, { id: "chief-new" });
-    expect(deps.promptFocus).toHaveBeenCalledWith(actor, "chief-new");
-    // The card checks for the intro run, so the run is committed first.
-    expect(deps.introduce.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(deps.greet).toHaveBeenCalledWith(actor, "main-new");
+    expect(deps.promptFocus).toHaveBeenCalledWith(actor, "main-new");
+    expect(deps.greet.mock.invocationCallOrder[0]).toBeLessThan(
       deps.promptFocus.mock.invocationCallOrder[0]!,
     );
   });
 
-  it("leaves the first bot's reply mode and avatar set to the account defaults", async () => {
+  it("leaves the main bot's reply mode and avatar set to the account defaults", async () => {
     const { deps, run } = fixture();
     await run();
     const input = deps.createBot.mock.calls[0]?.[1];
     expect(input).not.toHaveProperty("replyMode");
     expect(input).not.toHaveProperty("avatarSet");
     expect(input).not.toHaveProperty("avatarSetPinned");
+  });
+
+  it("gives an existing account without a main bot one on its next sign-in", async () => {
+    // No chat-history gate: other bots in the space do not block the main bot.
+    const { deps, run } = fixture();
+    await expect(run()).resolves.toEqual({ botId: "main-new" });
+    expect(deps.createBot).toHaveBeenCalledOnce();
   });
 
   it("reuses the bot with the first-run key before a legacy Chief", async () => {
@@ -97,9 +103,8 @@ describe("ensureFirstBot", () => {
     });
     await expect(run()).resolves.toEqual({ botId: "keyed" });
     expect(deps.createBot).not.toHaveBeenCalled();
-    // Whoever created it greets it, so a found Chief's thread is left alone.
-    expect(deps.introduce).not.toHaveBeenCalled();
-    expect(deps.promptFocus).not.toHaveBeenCalled();
+    // The tour only posts into an empty thread, so greeting a found bot is safe.
+    expect(deps.greet).toHaveBeenCalledWith(actor, "keyed");
   });
 
   it("reuses a Chief made before the first-run key existed", async () => {
@@ -110,41 +115,31 @@ describe("ensureFirstBot", () => {
       expect.objectContaining({
         where: {
           spaceId: "space-1",
-          archivedAt: null,
-          OR: [{ spawnKey: FIRST_BOT_SPAWN_KEY }, { name: "Chief" }],
+          OR: [{ spawnKey: FIRST_BOT_SPAWN_KEY }, { name: "Chief", archivedAt: null }],
         },
       }),
     );
   });
 
-  it.each([
-    ["deleted bots", { deletion: { id: "gone" } }],
-    ["other or archived bots", { bot: { id: "scout" } }],
-    ["a group", { group: { id: "standup" } }],
-  ])("never brings Chief back to a Space with %s", async (_name, history) => {
-    const { deps, run } = fixture(history);
+  it("never brings back a main bot the user archived", async () => {
+    const { deps, run } = fixture({
+      candidates: [{ id: "gone", spawnKey: FIRST_BOT_SPAWN_KEY, archivedAt: new Date() }],
+    });
     await expect(run()).resolves.toEqual({ botId: null });
     expect(deps.createBot).not.toHaveBeenCalled();
-    expect(deps.promptFocus).not.toHaveBeenCalled();
+    expect(deps.greet).not.toHaveBeenCalled();
   });
 
-  it("looks for earlier chats in every Space the person made", async () => {
-    // A new Space or organization starts empty once the person has chatted in one they made.
-    const { deps, run } = fixture({ madeSpaces: ["space-1", "team-space"], bot: { id: "scout" } });
+  it("never brings back a main bot the user deleted", async () => {
+    const { deps, run } = fixture({ deletion: { id: "deleted-main" } });
     await expect(run()).resolves.toEqual({ botId: null });
-    const where = { spaceId: { in: ["space-1", "space-1", "team-space"] } };
-    expect(deps.prisma.bot.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where }));
-    expect(deps.prisma.chatGroup.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where }),
-    );
-    expect(deps.prisma.botDeletion.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where }),
-    );
-    expect(deps.prisma.space.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { createdByUserId: "user-1", memberships: { some: { userId: "user-1" } } },
-      }),
-    );
+    expect(deps.createBot).not.toHaveBeenCalled();
+    expect(deps.greet).not.toHaveBeenCalled();
+  });
+
+  it("does not create a main bot outside the personal space", async () => {
+    const { deps, run } = fixture({ personal: false });
+    await expect(run()).resolves.toEqual({ botId: null });
     expect(deps.createBot).not.toHaveBeenCalled();
   });
 
@@ -159,27 +154,17 @@ describe("ensureFirstBot", () => {
     ).toBe(true);
   });
 
-  it("finds the Chief another call made between its two reads", async () => {
-    const { deps, run } = fixture({ bot: { id: "chief-other" } });
-    deps.prisma.bot.findMany
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: "chief-other", spawnKey: FIRST_BOT_SPAWN_KEY }]);
-    await expect(run()).resolves.toEqual({ botId: "chief-other" });
-    expect(deps.createBot).not.toHaveBeenCalled();
-    expect(deps.promptFocus).not.toHaveBeenCalled();
-  });
-
-  it("opens the Space without Chief when its owner bars members from creating bots", async () => {
+  it("opens the Space without Main when its owner bars members from creating bots", async () => {
     const { deps, run } = fixture();
     deps.createBot.mockRejectedValueOnce(new BotCreationLockedError());
     await expect(run()).resolves.toEqual({ botId: null });
-    expect(deps.introduce).not.toHaveBeenCalled();
+    expect(deps.greet).not.toHaveBeenCalled();
   });
 
-  it("still opens Chief when greeting it fails", async () => {
+  it("still opens Main when greeting it fails", async () => {
     const { deps, run } = fixture();
-    deps.introduce.mockRejectedValue(new Error("queue down"));
+    deps.greet.mockRejectedValue(new Error("db down"));
     deps.promptFocus.mockRejectedValue(new Error("db down"));
-    await expect(run()).resolves.toEqual({ botId: "chief-new" });
+    await expect(run()).resolves.toEqual({ botId: "main-new" });
   });
 });

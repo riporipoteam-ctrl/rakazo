@@ -42,6 +42,7 @@ import {
   runAsTenant,
   selectVoicePreference,
   voicePreferenceTarget,
+  voiceUsageRows,
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -59,7 +60,8 @@ import {
   parseVoiceRequestBody,
 } from "../voice/http-audio-input.js";
 import { throwIfVoiceRateLimited, voiceHttpError } from "../voice/http-errors.js";
-import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
+import { TRANSCRIBE, voiceTimezone, withSpeechCost } from "../voice/operator-cost.js";
+import { voiceAllowance, voiceAllowanceSince } from "../voice/voice-limits.js";
 import { includedBotVoice, loadBotVoiceId } from "./bot-voice.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
@@ -312,9 +314,31 @@ export async function includedVoice(
 /** Status must not decrypt a user's saved connection just to advertise capabilities. */
 export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?: SettingsScope) {
   const cred = await findDefaultVoiceCredential(deps.prisma, actor, scope);
-  if (!cred) return toVoiceStatus(null, await includedVoice(deps, actor, scope));
-  const allowance = scope === "account" ? includedVoice(deps, actor, scope) : undefined;
-  return toVoiceStatus(cred, await bestEffort("check included voice allowance", allowance));
+  const included = cred
+    ? await bestEffort(
+        "check included voice allowance",
+        scope === "account" ? includedVoice(deps, actor, scope) : undefined,
+      )
+    : await includedVoice(deps, actor, scope);
+  const status = toVoiceStatus(cred, included);
+  if (included?.deployment) {
+    // The free reply allowance, so settings and the call screen can show what is left.
+    const usage = await bestEffort(
+      "read free voice allowance",
+      Promise.resolve().then(async () => {
+        const now = new Date();
+        const timezone = await voiceTimezone(deps.prisma, actor.userId);
+        const rows = await voiceUsageRows(
+          deps.prisma,
+          actor.userId,
+          voiceAllowanceSince(now, timezone),
+        );
+        return voiceAllowance(rows, now, timezone);
+      }),
+    );
+    if (usage) status.usage = usage;
+  }
+  return status;
 }
 
 export async function loadDefaultVoiceCredential(
@@ -758,6 +782,8 @@ export async function synthesizeVoice(
     botId?: string;
     scope?: SettingsScope;
     callId?: string;
+    /** Groups this utterance with the rest of its spoken reply for free voice limits. */
+    voiceMessageId?: string;
     signal?: AbortSignal;
   },
 ) {
@@ -787,23 +813,28 @@ export async function synthesizeVoice(
         )
       : target.voiceId;
   const speech = { operation: "synthesize" as const, text, signal: input.signal };
-  return withSpeechCost(deps, { ...actor, callId: input.callId }, target, speech, () =>
-    withVoiceConnection(
-      target.cred.provider,
-      target.linked,
-      () =>
-        provider.synthesize(
-          {
-            text,
-            voiceId,
-            apiKey: target.apiKey,
-            model: target.cred.speechModel || undefined,
-            signal: input.signal,
-          },
-          voiceContext(actor, input.signal),
-        ),
-      input.signal,
-    ),
+  return withSpeechCost(
+    deps,
+    { ...actor, callId: input.callId, voiceMessageId: input.voiceMessageId },
+    target,
+    speech,
+    () =>
+      withVoiceConnection(
+        target.cred.provider,
+        target.linked,
+        () =>
+          provider.synthesize(
+            {
+              text,
+              voiceId,
+              apiKey: target.apiKey,
+              model: target.cred.speechModel || undefined,
+              signal: input.signal,
+            },
+            voiceContext(actor, input.signal),
+          ),
+        input.signal,
+      ),
   );
 }
 
@@ -939,6 +970,9 @@ export function mountVoiceHttpRoutes(
         synthesizeVoice(deps, actor, {
           text: String((body as { text?: unknown }).text ?? ""),
           callId: optionalString(body.callId)?.slice(0, 200),
+          voiceMessageId: optionalString(
+            (body as { voiceMessageId?: unknown }).voiceMessageId,
+          )?.slice(0, 200),
           voiceId: optionalString((body as { voiceId?: unknown }).voiceId),
           botId: optionalString((body as { botId?: unknown }).botId),
           scope: SettingsScopeSchema.safeParse((body as { scope?: unknown }).scope).data,

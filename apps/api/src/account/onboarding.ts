@@ -1,11 +1,12 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { ConnectorRegistry } from "@rakazo/adapters";
-import { isMcpPresetConnected, mcpToolName, wakeRun } from "@rakazo/adapters";
+import { isMcpPresetConnected, mcpToolName, spawnBot, wakeRun } from "@rakazo/adapters";
 import type { Actor, ConnectionCatalogItem, MessageBlock } from "@rakazo/contracts";
 import {
   APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
   appConnectCard,
   connectedAppBlock,
+  displayName,
   MCP_PRESET_CONNECTOR_ID,
   matchAppCatalog,
   mcpPresetForBlock,
@@ -25,10 +26,11 @@ import {
 import { bestEffort } from "@rakazo/logging";
 import { requireBotThread } from "../bots/bot-thread.js";
 import { appConnectedPrompt } from "../bots/hidden-turns.prompt.js";
-import { AppCardChangedError, ensureAppServerAccess } from "../integrations/assign-mcp-server.js";
+import { AppCardChangedError, applyAppInstallScope } from "../integrations/assign-mcp-server.js";
 import { queueConnectionFollowUp } from "../integrations/connection-follow-up.js";
 import { lockApprovalServers, lockMcpAssignments } from "../integrations/mcp-approval.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
+import { mainBotGreeting, specialistsForChoice } from "./main-bot-greeting.js";
 
 /**
  * First-run conversational onboarding, seeded deterministically into the bot's
@@ -40,6 +42,8 @@ type OnboardingDeps = {
   prisma: PrismaClient;
   events: ThreadEvents;
   connectors: ConnectorRegistry;
+  /** Wakes a specialist bot the main bot creates from its welcome card. */
+  jobs: Pick<JobPublisher, "enqueue">;
 };
 
 type FocusOption = {
@@ -231,6 +235,55 @@ export async function promptFocus(
   await deps.events.notify(target.threadId, committed.event.seq);
 }
 
+/**
+ * Post the main bot's welcome and tour, once. Only an empty thread is greeted,
+ * so a concurrent sign-in, a retry, or a bot the user already talks to never
+ * gets a second tour. Returns whether the tour was posted.
+ */
+export async function postMainBotTour(
+  deps: OnboardingDeps,
+  actor: Actor,
+  botId: string,
+): Promise<boolean> {
+  const { bot, thread } = await requireBotThread(deps, actor, botId);
+  const user = await deps.prisma.user.findUnique({
+    where: { id: actor.userId },
+    select: { name: true },
+  });
+  const firstName = displayName(user?.name, "").split(/\s+/)[0] ?? "";
+  const messages = mainBotGreeting(firstName);
+  const committed = await deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
+    const existing = await tx.message.findFirst({
+      where: { threadId: thread.id },
+      select: { id: true },
+    });
+    if (existing) return null;
+    const events = [];
+    for (const blocks of messages) {
+      const message = await createThreadMessageInTransaction(tx, {
+        threadId: thread.id,
+        role: "bot",
+        markUnread: true,
+        blocks,
+      });
+      events.push(
+        await appendEventInTransaction(tx, {
+          spaceId: actor.spaceId,
+          threadId: thread.id,
+          botId: bot.id,
+          type: "thread.message.created",
+          payload: { messageId: message.id, role: "bot", blocks },
+        }),
+      );
+    }
+    return events;
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
+  if (!committed) return false;
+  for (const event of committed) await deps.events.notify(thread.id, event.seq);
+  return true;
+}
+
 /** Answer the first pending choice and notify after the transaction commits. */
 async function answerPendingChoice(
   deps: OnboardingDeps,
@@ -277,12 +330,85 @@ export async function dismissFocus(
   );
 }
 
+/**
+ * The main bot's welcome card: create the specialists the user picked, through
+ * the same spawn path bots use, so caps and the audit log apply. A bot that
+ * already exists under that name is left as it is, not duplicated.
+ */
+async function chooseSpecialists(
+  deps: OnboardingDeps,
+  actor: Actor,
+  botId: string,
+  optionId: string,
+  specialists: NonNullable<ReturnType<typeof specialistsForChoice>>,
+): Promise<boolean> {
+  const { bot, thread } = await requireBotThread(deps, actor, botId);
+  const target = { spaceId: actor.spaceId, botId: bot.id, threadId: thread.id };
+  const claimed = await answerPendingChoice(deps, target, (block) =>
+    block.kind === "choice" ? { ...block, answerId: optionId } : block,
+  );
+  if (!claimed) return false;
+  if (specialists.length === 0) {
+    await post(
+      deps,
+      target,
+      [
+        {
+          kind: "text",
+          text: "No problem. Tell me what you want done, or ask me to create a bot whenever you are ready.",
+        },
+      ],
+      false,
+    );
+    return true;
+  }
+  const created: string[] = [];
+  const failed: string[] = [];
+  for (const specialist of specialists) {
+    const existing = await deps.prisma.bot.findFirst({
+      where: { spaceId: actor.spaceId, archivedAt: null, name: specialist.name },
+      select: { id: true },
+    });
+    if (existing) {
+      created.push(specialist.name);
+      continue;
+    }
+    const spawned = await spawnBot(
+      { prisma: deps.prisma, jobs: deps.jobs },
+      {
+        spawnedBy: { id: bot.id, name: bot.name, spaceId: actor.spaceId, userId: actor.userId },
+        runId: `onboarding:${bot.id}`,
+        name: specialist.name,
+        description: specialist.description,
+        instructions: specialist.instructions,
+        prompt: specialist.prompt,
+        color: specialist.color,
+      },
+    ).catch((error: unknown) => ({
+      error: error instanceof Error ? error.message : "creation failed",
+    }));
+    if ("error" in spawned) failed.push(`${specialist.name} (${spawned.error})`);
+    else created.push(specialist.name);
+  }
+  const lines: string[] = [];
+  if (created.length > 0)
+    lines.push(
+      `Done. ${created.join(", ")} ${created.length === 1 ? "is" : "are"} on the team and reporting to me. You will find ${created.length === 1 ? "it" : "them"} in your bot list.`,
+    );
+  if (failed.length > 0)
+    lines.push(`I could not create ${failed.join(", ")}. Ask me again and I will retry.`);
+  await post(deps, target, [{ kind: "text", text: lines.join(" ") }], false);
+  return true;
+}
+
 export async function chooseFocus(
   deps: OnboardingDeps,
   actor: Actor,
   botId: string,
   optionId: string,
 ): Promise<boolean> {
+  const specialists = specialistsForChoice(optionId);
+  if (specialists) return chooseSpecialists(deps, actor, botId, optionId, specialists);
   const option = FOCUS_OPTIONS.find((entry) => entry.id === optionId);
   if (!option) throw new IsolationError();
   const { bot, thread } = await requireBotThread(deps, actor, botId);
@@ -516,12 +642,17 @@ export async function markAppConnected(
     const events = [];
     for (const { message, requestingBotId, origin, next } of changes) {
       if (requestingBotId !== bot.id && !confirmedRequest) continue;
-      if (signedIn)
-        await ensureAppServerAccess(tx, actor, {
+      if (signedIn) {
+        const card = storedMessageBlocks(message).find(
+          (block) => block.kind === "app_connect" && block.installScope,
+        );
+        await applyAppInstallScope(tx, actor, {
           botId,
           serverId: signedIn.id,
           revision: signedIn.revision,
+          scope: card?.kind === "app_connect" ? card.installScope : undefined,
         });
+      }
       const newest = !seenRequests.has(requestingBotId);
       if (origin) seenRequests.add(requestingBotId);
       if (

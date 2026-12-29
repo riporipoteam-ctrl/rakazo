@@ -5,23 +5,27 @@ import { BOT_COLOR_LIST, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { BotCreationLockedError, personalOrganizationSlug, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { MAIN_BOT_DESCRIPTION, MAIN_BOT_INSTRUCTIONS, MAIN_BOT_NAME } from "./main-bot.prompt.js";
 
-// A deletion keeps the bot id even after a rename, so a later login cannot resurrect it.
-function rakazoId(actor: Actor) {
+// A deletion keeps the bot id even after a rename, so a later login cannot
+// resurrect it. The hash seed predates the Main name and must not change, or
+// a deleted main bot would come back under a fresh id.
+function mainBotId(actor: Actor) {
   return createHash("sha256")
     .update(JSON.stringify(["rakazo", actor.spaceId, actor.userId]))
     .digest("hex")
     .slice(0, 32);
 }
 
-function rakazoInput(actor: Actor) {
+function mainBotInput(actor: Actor) {
   return {
-    id: rakazoId(actor),
-    name: "Rakazo",
-    description: "",
-    instructions: "",
+    id: mainBotId(actor),
+    name: MAIN_BOT_NAME,
+    description: MAIN_BOT_DESCRIPTION,
+    instructions: MAIN_BOT_INSTRUCTIONS,
     notifyOnFinish: true,
     dailyCheckIns: false,
+    fleetManagement: true,
     computerMode: "dedicated",
     conversationMode: "private",
     color: BOT_COLOR_LIST.find((color) => color.id === "orange")!.hex,
@@ -44,54 +48,75 @@ async function personalSpace(prisma: PrismaClient, actor: Actor) {
   });
 }
 
-type BotCreate = ReturnType<typeof rakazoInput>;
+type BotCreate = ReturnType<typeof mainBotInput>;
 
 export type FirstBotDeps = {
   analytics?: ProductAnalytics;
   prisma: PrismaClient;
   /** Idempotent on spawnKey: a concurrent create of the same key returns the bot that won. */
   createBot: (actor: Actor, input: BotCreate) => Promise<Bot>;
-  /** Starts a new bot's intro run, which asks what it is for when a model is set up. */
-  introduce: (actor: Actor, bot: Bot) => Promise<void>;
-  /** Posts the focus choice while the thread is still idle and no intro run asks instead. */
+  /** Posts the welcome and tour once, only into an empty thread. */
+  greet: (actor: Actor, botId: string) => Promise<boolean>;
+  /** Posts the focus choice while the thread is still idle and no tour asks instead. */
   promptFocus: (actor: Actor, botId: string) => Promise<void>;
 };
 
-/** Welcome a new account once. Existing accounts get Rakazo through space navigation. */
+/**
+ * Every account has a main bot in its personal space, from signup on. Called
+ * on sign-in (so accounts made before the main bot existed, or whose signup
+ * hook failed, get one on their next sign-in) and from the client's first
+ * load as a fallback. Idempotent: an existing main bot is returned as it is,
+ * and one the user archived or deleted is never brought back.
+ */
 export async function ensureFirstBot(
   deps: FirstBotDeps,
   actor: Actor,
 ): Promise<{ botId: string | null }> {
-  const botId =
-    (await existingFirstBot(deps.prisma, actor)) ??
-    (await createFirstBot(deps, actor)) ??
-    // Another tab or device may have made Rakazo between the two reads, so its history is Rakazo.
-    (await existingFirstBot(deps.prisma, actor));
+  const existing = await existingFirstBot(deps.prisma, actor);
+  if (existing === "retired") return { botId: null };
+  const botId = existing ?? (await createFirstBot(deps, actor));
+  if (!botId) return { botId: null };
+  // Greet in the personal space only, and only into an empty thread, so a
+  // found bot the user already talks to is left alone while a main bot whose
+  // welcome failed last time still gets it. The focus card is the fallback
+  // when the tour could not post; it checks for the tour's choice itself.
+  if (await personalSpace(deps.prisma, actor)) {
+    await bestEffort("main bot welcome tour", deps.greet(actor, botId));
+    await bestEffort("main bot focus prompt", deps.promptFocus(actor, botId));
+  }
   return { botId };
 }
 
-async function existingFirstBot(prisma: PrismaClient, actor: Actor): Promise<string | null> {
+/** The main bot's id, "retired" when the user archived or deleted it, else null. */
+async function existingFirstBot(
+  prisma: PrismaClient,
+  actor: Actor,
+): Promise<string | "retired" | null> {
   const candidates = await prisma.bot.findMany({
     where: {
       spaceId: actor.spaceId,
-      archivedAt: null,
-      OR: [{ spawnKey: FIRST_BOT_SPAWN_KEY }, { name: "Chief" }],
+      OR: [{ spawnKey: FIRST_BOT_SPAWN_KEY }, { name: "Chief", archivedAt: null }],
     },
-    select: { id: true, spawnKey: true },
+    select: { id: true, spawnKey: true, archivedAt: true },
     orderBy: { createdAt: "asc" },
   });
+  const keyed = candidates.find((bot) => bot.spawnKey === FIRST_BOT_SPAWN_KEY);
+  if (keyed) return keyed.archivedAt ? "retired" : keyed.id;
   // A Chief made before the spawn key existed is matched by name.
-  const found =
-    candidates.find((bot) => bot.spawnKey === FIRST_BOT_SPAWN_KEY) ?? candidates.at(0) ?? null;
-  return found?.id ?? null;
+  const legacy = candidates.at(0);
+  if (legacy) return legacy.id;
+  const deletion = await prisma.botDeletion.findFirst({
+    where: { spaceId: actor.spaceId, id: mainBotId(actor) },
+    select: { id: true },
+  });
+  return deletion ? "retired" : null;
 }
 
 async function createFirstBot(deps: FirstBotDeps, actor: Actor): Promise<string | null> {
-  if (await hasChatHistory(deps.prisma, actor)) return null;
   if (!(await personalSpace(deps.prisma, actor))) return null;
   let bot: Bot;
   try {
-    bot = await deps.createBot(actor, rakazoInput(actor));
+    bot = await deps.createBot(actor, mainBotInput(actor));
   } catch (error) {
     // The owner bars members from creating bots, so the invitee opens the Space as it is.
     if (error instanceof BotCreationLockedError) return null;
@@ -102,24 +127,54 @@ async function createFirstBot(deps: FirstBotDeps, actor: Actor): Promise<string 
     { name: "primary_bot_created" },
     { id: bot.id, at: new Date() },
   );
-  // Each runs at most once per thread, and in this order: the focus card waits for an intro run
-  // that is already committed, so a concurrent call cannot leave both openers. A bot that is
-  // only found is left as it is, since whoever created it greets it.
-  await bestEffort("first bot intro run", deps.introduce(actor, bot));
-  // A failed card leaves Rakazo usable; the person can type to it.
-  await bestEffort("first bot focus prompt", deps.promptFocus(actor, bot.id));
   return bot.id;
 }
 
 /**
- * Whether the person has chatted before. Rakazo welcomes a new account, not a new Space: a chat in
- * any Space the person made means they have been here before, so a Space or organization they add
- * later starts empty.
- * A request sees only its own Space, so this one read looks past it, and only at
+ * Sign-in hook: resolve the account's personal space and make sure its main
+ * bot exists before the session reaches the home screen. Runs as system
+ * because a sign-in has no request actor yet; it only ever touches the
+ * signing-in user's own personal space.
+ */
+export async function ensureMainBotForUser(
+  deps: FirstBotDeps,
+  userId: string,
+): Promise<{ botId: string | null }> {
+  return runAsSystem("ensure the main bot at sign-in", async () => {
+    const [user, space] = await Promise.all([
+      deps.prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true, deactivatedAt: true },
+      }),
+      deps.prisma.space.findFirst({
+        where: {
+          isDefault: true,
+          createdByUserId: userId,
+          organization: { slug: personalOrganizationSlug(userId) },
+          pausedAt: null,
+          deletingAt: null,
+          memberships: { some: { userId } },
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (!user || user.deactivatedAt || !space) return { botId: null };
+    return ensureFirstBot(deps, {
+      userId,
+      spaceId: space.id,
+      email: user.email,
+      isDeploymentOwner: false,
+    });
+  });
+}
+
+/**
+ * Whether the person has chatted before, in any Space they made. A request
+ * sees only its own Space, so this one read looks past it, and only at
  * whether the person's own Spaces hold anything: ids, never content.
  */
 export function hasChatHistory(prisma: PrismaClient, actor: Actor): Promise<boolean> {
-  return runAsSystem("first bot checks the person's own Spaces for chats", async () => {
+  return runAsSystem("check the person's own Spaces for chats", async () => {
     const created = await prisma.space.findMany({
       // Still a member: a Space handed over when they left an organization is no longer theirs to
       // look into, even as a yes or no.
