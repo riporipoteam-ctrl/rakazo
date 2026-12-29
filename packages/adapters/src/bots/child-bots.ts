@@ -15,6 +15,7 @@ import {
 import {
   ACTIVE_RUN_STATUSES,
   ClientError,
+  evaluateBotCreationCaps,
   RELEASED_CONTROL,
   retry,
   stoppedComputer,
@@ -35,6 +36,7 @@ import {
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
   pageImageStorageKeys,
+  recordAuditEvent,
   recordComputerRunEnd,
   retireMemberComputers,
   runAsSystem,
@@ -78,6 +80,30 @@ export function confirmSpawnedBotName(confirmName: string, botName: string) {
   return { ok: true as const };
 }
 
+/** A bot-creation cap refusal, thrown inside the creation transaction so it rolls back. */
+class BotCreationCapError extends Error {}
+
+/** Depth of a bot in the bot-created chain: the main bot and person-made bots are 0. */
+async function spawnerDepth(prisma: PrismaClient, botId: string): Promise<number> {
+  let depth = 0;
+  let current: string | null = botId;
+  const seen = new Set<string>();
+  while (current && !seen.has(current)) {
+    seen.add(current);
+    const row: { parentBotId: string | null; primaryForUserId: string | null } | null =
+      typeof prisma.bot?.findUnique === "function"
+        ? await prisma.bot.findUnique({
+            where: { id: current },
+            select: { parentBotId: true, primaryForUserId: true },
+          })
+        : null;
+    if (!row || row.primaryForUserId || !row.parentBotId) return depth;
+    depth += 1;
+    current = row.parentBotId;
+  }
+  return depth;
+}
+
 export async function spawnBot(
   deps: {
     prisma: PrismaClient;
@@ -96,6 +122,8 @@ export async function spawnBot(
     instructions?: string;
     prompt?: string;
     computerMode?: ComputerMode;
+    /** Avatar color, e.g. #2563EB. The new bot otherwise gets a balanced default look. */
+    color?: string;
   },
 ) {
   const name = input.name.trim();
@@ -115,6 +143,7 @@ export async function spawnBot(
         })
       : null;
   const parentRestricted = parentRow?.access === "selected";
+  const depth = await spawnerDepth(deps.prisma, input.spawnedBy.id);
   // A retry can omit optional setup fields or use another tool call id.
   // Keep approval tied to the full arguments, but create one child per name and run.
   const spawnKey = toolEffectIdempotencyKey(input.runId, "spawn_bot", { name: name.toLowerCase() });
@@ -130,8 +159,36 @@ export async function spawnBot(
       parentBotId: input.spawnedBy.id,
       spawnKey,
       computerMode: input.computerMode,
-      seed: async (_tx, id) => {
+      color: input.color,
+      seed: async (tx, id) => {
         insertedId = id;
+        // Caps are checked here, inside the creation transaction under the
+        // space lock, so concurrent spawns cannot race past them and an
+        // idempotent retry (which never inserts) is never refused. Counts
+        // include the bot just inserted, so each is one over the "before"
+        // count the caps are written against.
+        if (typeof tx.bot?.count !== "function") return;
+        const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const [activeBots, botCreatedLast24h, createdBySpawnerLast24h] = await Promise.all([
+          tx.bot.count({ where: { spaceId: actor.spaceId, archivedAt: null } }),
+          tx.bot.count({
+            where: {
+              spaceId: actor.spaceId,
+              parentBotId: { not: null },
+              createdAt: { gte: since },
+            },
+          }),
+          tx.bot.count({
+            where: { parentBotId: input.spawnedBy.id, createdAt: { gte: since } },
+          }),
+        ]);
+        const decision = evaluateBotCreationCaps({
+          spawnerDepth: depth,
+          activeBots: activeBots - 1,
+          botCreatedLast24h: botCreatedLast24h - 1,
+          createdBySpawnerLast24h: createdBySpawnerLast24h - 1,
+        });
+        if (!decision.ok) throw new BotCreationCapError(decision.error);
       },
       ...(parentRestricted
         ? {}
@@ -144,6 +201,7 @@ export async function spawnBot(
           }),
     });
   } catch (error) {
+    if (error instanceof BotCreationCapError) return { error: error.message };
     const existing = await deps.prisma.bot.findUnique({
       where: { spaceId_spawnKey: { spaceId: actor.spaceId, spawnKey } },
       include: { thread: true },
@@ -154,6 +212,19 @@ export async function spawnBot(
     }
     if (!existing.thread) throw new Error(`Spawned bot ${existing.id} is missing its thread`);
     created = { id: existing.id, name: existing.name, threadId: existing.thread.id };
+  }
+
+  if (insertedId === created.id) {
+    await recordAuditEvent({
+      action: "bot.created",
+      actor: { type: "bot", id: input.spawnedBy.id, label: input.spawnedBy.name },
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      target: { type: "bot", id: created.id, label: created.name },
+      runId: input.runId,
+      threadId: created.threadId,
+      metadata: { via: "spawn_bot", depth: depth + 1 },
+    });
   }
 
   const prompt = (input.prompt ?? "").trim();

@@ -490,3 +490,48 @@ describe("Fish Audio voice lookup", () => {
     expect({ ...fishAudioVoice.catalog }.defaultSpeechModel).toBe("s2.1-pro");
   });
 });
+
+describe("Fish Audio speech", () => {
+  it("retries a rate limit and then speaks, omitting the default voice reference", async () => {
+    vi.useFakeTimers();
+    const bodies: unknown[] = [];
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        calls += 1;
+        bodies.push(JSON.parse(String(init?.body)));
+        if (calls === 1) return Response.json({ detail: "slow down" }, { status: 429 });
+        return new Response(new Uint8Array([1, 2, 3]), {
+          headers: { "content-type": "audio/mpeg" },
+        });
+      }),
+    );
+    const speaking = new FishAudioVoiceProvider().synthesize(
+      { apiKey: "fake-fish-key", voiceId: "default", text: "Hello" },
+      context,
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(speaking).resolves.toMatchObject({ mimeType: "audio/mpeg" });
+    expect(calls).toBe(2);
+    expect(bodies[0]).not.toHaveProperty("reference_id");
+  });
+
+  it("does not retry a rejected key", async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        calls += 1;
+        return Response.json({ detail: "Invalid API key" }, { status: 401 });
+      }),
+    );
+    await expect(
+      new FishAudioVoiceProvider().synthesize(
+        { apiKey: "fake-fish-key", voiceId: "voice-1", text: "Hello" },
+        context,
+      ),
+    ).rejects.toThrow();
+    expect(calls).toBe(1);
+  });
+});

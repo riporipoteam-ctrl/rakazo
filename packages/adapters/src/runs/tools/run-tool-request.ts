@@ -1,6 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
-import { approvalCardExpires, textEditsGiven } from "@rakazo/core";
+import { approvalCardExpires, isDirectOwnerChatRun, textEditsGiven } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
@@ -590,10 +590,28 @@ export async function prepareToolRequest(
       request.effectRequest = args;
     }
   }
-  // Creating a bot runs freely when the owner asks; SMS or RCS cannot prove it was the owner.
+  // Creating a bot runs freely only when the owner asks in this chat. A bot
+  // creating a bot on its own initiative (a routine, a bot message, a spawn,
+  // a webhook) waits for the owner's approval card, as does any request SMS
+  // or RCS cannot prove came from the owner.
+  if (name === "spawn_bot") {
+    // The run-start snapshot is not enough: the owner can turn fleet
+    // management off for this bot mid-run.
+    const live = await deps.prisma.bot.findUnique({
+      where: { id: bot.id },
+      select: { fleetManagement: true },
+    });
+    if (live && !live.fleetManagement)
+      return refusal(
+        "tool_disabled",
+        "Bot management is off for this bot, so it cannot create bots. The main bot or the user can.",
+      );
+  }
   if (
     name === "spawn_bot" &&
-    (ctx.source.senderUnverified || (await ctx.trust.receivedUnverifiedText()))
+    (!(ctx.trust.directOwnerChatRun ?? isDirectOwnerChatRun(run.trigger, true)) ||
+      ctx.source.senderUnverified ||
+      (await ctx.trust.receivedUnverifiedText()))
   )
     request.heldForApproval = true;
   // The card shows and the effect stores the events in their short form, so padding can't hide one.

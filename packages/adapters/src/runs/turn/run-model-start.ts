@@ -12,6 +12,7 @@ import { getLogger } from "@rakazo/logging";
 import { HostedModelCreditsRequiredError } from "../../models/credits/model-credit-observer.js";
 import type { SavedDeploymentModel } from "../../models/deployment-model.js";
 import { withoutDeclinedModels } from "../../models/model-ai-recipient.js";
+import { modelProviderDefinition } from "../../models/model-provider-registry.js";
 import type { DeploymentModelDefaults } from "../../models/model-roles.js";
 import {
   effectiveModelRole,
@@ -28,6 +29,38 @@ import {
   resolveModelKey,
 } from "./run-model.js";
 
+/** The model a run starts on, for same-connection sibling fallbacks. */
+export type PrimaryModelForFallback = {
+  provider?: string | null;
+  modelId?: string | null;
+  /** The connection serving the primary; siblings run on it too. */
+  credentialId?: string;
+  /**
+   * False when the model is locked to this bot or funded for named models only
+   * (organization/credit connections): those runs keep their model or fail.
+   */
+  allowSiblings: boolean;
+};
+
+/**
+ * Sibling models on the primary's own connection, in the provider's fallback order.
+ * Unlike a chosen backup these need no setup, so a rate-limited model with no backups
+ * configured still continues instead of ending the run.
+ */
+export function siblingFallbackChoices(
+  primary: PrimaryModelForFallback | undefined,
+): ModelRoleChoice[] {
+  if (!primary?.allowSiblings || !primary.provider || !primary.modelId) return [];
+  const siblings = modelProviderDefinition(primary.provider)?.fallbackModels ?? [];
+  return siblings
+    .filter((modelId) => modelId !== primary.modelId)
+    .map((modelId) => ({
+      provider: primary.provider!,
+      modelId,
+      ...(primary.credentialId ? { credentialId: primary.credentialId } : {}),
+    }));
+}
+
 /** The run's backup models, loaded once, and the first of them that starts. */
 export function runModelBackups(
   deps: ExecutorDeps,
@@ -37,26 +70,49 @@ export function runModelBackups(
   registerSecrets: (values: string[]) => void,
   fixedPrimaryConnection = false,
   mainRole?: ModelRoleSettings,
+  primary?: PrimaryModelForFallback,
 ) {
   let backupChoices: Promise<ModelRoleChoice[]> | undefined;
-  // A fixed primary connection must not silently switch to an account backup.
+  // A fixed primary connection must not silently switch to an account backup. A sibling
+  // model on that same connection is not an account switch, so it stays available even
+  // when the member picked the primary in the composer.
   const load = () =>
-    (backupChoices ??=
-      scripted || fixedPrimaryConnection
-        ? Promise.resolve([])
-        : (mainRole
-            ? Promise.resolve(withModelDefaults(mainRole, "main", defaults))
-            : effectiveModelRole(deps.prisma, run, "main", defaults)
-          )
-            .then((role) => withoutDeclinedModels(deps, run, role.backups))
-            .catch((error: unknown) => {
-              getLogger().warn("Backup models could not be loaded", {
-                runId: run.id,
-                reason: isTimeoutError(error) ? "timeout" : "load_failed",
-                error,
-              });
-              return [];
-            }));
+    (backupChoices ??= (async () => {
+      if (scripted) return [];
+      const siblings = siblingFallbackChoices(primary);
+      try {
+        const chosen = fixedPrimaryConnection
+          ? []
+          : (mainRole
+              ? withModelDefaults(mainRole, "main", defaults)
+              : await effectiveModelRole(deps.prisma, run, "main", defaults)
+            ).backups;
+        const seen = new Set(
+          chosen.map(
+            (choice) =>
+              `${choice.provider}\0${choice.modelId}\0${modelRoleConnectionId(choice) ?? ""}`,
+          ),
+        );
+        const merged = [
+          ...chosen,
+          ...siblings.filter(
+            (choice) =>
+              !seen.has(
+                `${choice.provider}\0${choice.modelId}\0${modelRoleConnectionId(choice) ?? ""}`,
+              ),
+          ),
+        ];
+        return await withoutDeclinedModels(deps, run, merged);
+      } catch (error) {
+        getLogger().warn("Backup models could not be loaded", {
+          runId: run.id,
+          reason: isTimeoutError(error) ? "timeout" : "load_failed",
+          error,
+        });
+        // Chosen backups are unknown, but siblings need no read: keep them.
+        return withoutDeclinedModels(deps, run, siblings).catch(() => siblings);
+      }
+    })());
   // Backups that could not start here are not offered again once the model runs.
   const unavailable = new Set<ModelRoleChoice>();
   // A main model with no connection, or whose provider refused its sign-in, runs on the

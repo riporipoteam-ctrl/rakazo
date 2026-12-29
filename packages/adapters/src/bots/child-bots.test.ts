@@ -191,6 +191,39 @@ describe("spawned bot creation", () => {
     });
     createReposSpy.mockRestore();
   });
+
+  it("refuses a spawn past the bot-creation caps, inside the creation transaction", async () => {
+    const createBot = vi.fn(async (_actor, input) => {
+      // Counts include the bot just inserted: 101 active is one over the cap.
+      await input.seed({ bot: { count: vi.fn(async () => 101) } }, "child-3");
+      return { id: "child-3", name: "Extra", threadId: "thread-3" };
+    });
+    const createReposSpy = vi.spyOn(await import("@rakazo/db"), "createRepos").mockReturnValue({
+      createBot,
+    } as unknown as ReturnType<typeof createRepos>);
+
+    const result = await spawnBot(
+      {
+        prisma: {} as PrismaClient,
+        jobs: { enqueue: vi.fn() } as unknown as JobPublisher,
+      },
+      {
+        spawnedBy: {
+          id: "parent-1",
+          name: "Main",
+          spaceId: "workspace-1",
+          userId: "user-1",
+        },
+        runId: "run-cap",
+        name: "Extra",
+      },
+    );
+
+    expect(result).toEqual({
+      error: expect.stringContaining("already has 100 active bots"),
+    });
+    createReposSpy.mockRestore();
+  });
 });
 describe("spawned bot archival", () => {
   it("scopes management to the space without requiring a creator", () => {

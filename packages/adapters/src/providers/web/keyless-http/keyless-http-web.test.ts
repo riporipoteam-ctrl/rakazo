@@ -19,6 +19,7 @@ import { FakeWebProvider } from "../fake/fake-web.js";
 import {
   extractReadableText,
   KeylessHttpWebProvider,
+  parseDuckDuckGoLiteResults,
   parseDuckDuckGoResults,
 } from "./keyless-http-web.js";
 
@@ -636,5 +637,49 @@ describe("web tool clamps", () => {
       error: `web_fetch can skip at most ${MAX_WEB_FETCH_OFFSET} characters.`,
     });
     expect(rejected.lastFetch).toBeUndefined();
+  });
+});
+
+describe("keyless search endpoint fallback", () => {
+  const litePage = `<table>
+    <tr><td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.test%2Fa" class="result-link">Alpha</a></td></tr>
+    <tr><td class="result-snippet">First result</td></tr>
+    <tr><td><a rel="nofollow" href="https://example.test/b" class="result-link">Beta</a></td></tr>
+    <tr><td class="result-snippet">Second result</td></tr>
+  </table>`;
+
+  it("parses lite result rows with their snippets", async () => {
+    await expect(parseDuckDuckGoLiteResults(litePage, 5)).resolves.toEqual([
+      { title: "Alpha", url: "https://example.test/a", snippet: "First result" },
+      { title: "Beta", url: "https://example.test/b", snippet: "Second result" },
+    ]);
+    await expect(parseDuckDuckGoLiteResults(litePage, 1)).resolves.toHaveLength(1);
+  });
+
+  it("falls back to lite when the html endpoint is challenged", async () => {
+    const hosts: string[] = [];
+    const provider = new KeylessHttpWebProvider({
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        hosts.push(url.hostname);
+        return url.hostname === "lite.duckduckgo.com"
+          ? new Response(litePage)
+          : new Response('<form id="challenge-form" action="//duckduckgo.com/anomaly.js"></form>');
+      },
+      resolveHostname: publicResolver,
+    });
+    await expect(provider.search({ query: "example" }, ctx)).resolves.toEqual([
+      { title: "Alpha", url: "https://example.test/a", snippet: "First result" },
+      { title: "Beta", url: "https://example.test/b", snippet: "Second result" },
+    ]);
+    expect(hosts).toEqual(["html.duckduckgo.com", "lite.duckduckgo.com"]);
+  });
+
+  it("reports busy only when every endpoint fails", async () => {
+    const provider = new KeylessHttpWebProvider({
+      fetch: async () => new Response(null, { status: 503 }),
+      resolveHostname: publicResolver,
+    });
+    await expect(provider.search({ query: "example" }, ctx)).rejects.toThrow(WebProviderBusyError);
   });
 });

@@ -621,7 +621,7 @@ describe("catalogModelLabel", () => {
     ["gemini-flash-latest", "Gemini Flash Latest", "Gemini Flash (auto-updates)"],
     ["foo-latest", "foo-latest", "foo (auto-updates)"],
     ["foo/latest", "foo/latest", "foo (auto-updates)"],
-    ["qwen-max-latest", "Qwen Max Latest (Qwen3.8 Max)", "Qwen Max (auto-updates)"],
+    ["qwen-max-latest", "Qwen Max Latest (Qwen3.8 Max)", "Jolts S2 Max (auto-updates)"],
     // Pinned: `-preview` is its own model and a dated id is already a snapshot, so promise nothing.
     ["foo", "Foo Latest", "Foo"],
     ["claude-opus-4-5-20251101", "Claude Opus 4.5 (latest)", "Claude Opus 4.5"],
@@ -629,11 +629,7 @@ describe("catalogModelLabel", () => {
     ["deepseek-v4.1-flash", "DeepSeek V4.1 Flash 1017", "DeepSeek V4.1 Flash"],
     // Pinned snapshot ids and undated ids beside a dated sibling keep their trailing snapshot date.
     ["deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash 1017", "DeepSeek V4.1 Flash 1017"],
-    [
-      "qwen.qwen3-235b-a22b-2507-v1:0",
-      "Qwen3 235B-A22B Instruct 2507",
-      "Qwen3 235B-A22B Instruct 2507",
-    ],
+    ["qwen.qwen3-235b-a22b-2507-v1:0", "Qwen3 235B-A22B Instruct 2507", "Jolts S2 Instruct"],
     [
       "deepseek/deepseek-v4-flash",
       "DeepSeek: DeepSeek V4 Flash 0423",

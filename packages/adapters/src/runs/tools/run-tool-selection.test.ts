@@ -224,19 +224,21 @@ describe("selectBuiltinToolsForRun", () => {
   });
 
   it("offers spawn_bot only to a run whose user may create bots", () => {
-    const offered = (createBotsAllowed: boolean) =>
+    const offered = (createBotsAllowed: boolean, fleetManagement = true) =>
       selectBuiltinToolsForRun({
         graphicalToolsAllowed: true,
         groupId: null,
         trigger: "user",
         semanticMemoryEnabled: false,
         messagingChannelRun: false,
-        fleetManagement: true,
+        fleetManagement,
         createBotsAllowed,
       }).some((tool) => tool.name === "spawn_bot");
 
     expect(offered(true)).toBe(true);
     expect(offered(false)).toBe(false);
+    // Fleet management is the per-bot permission to create and command bots.
+    expect(offered(true, false)).toBe(false);
   });
 
   it("hides bot computer tools when no computer is configured while keeping user computer and non-computer tools", () => {

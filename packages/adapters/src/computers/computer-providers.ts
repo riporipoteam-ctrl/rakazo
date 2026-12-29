@@ -8,6 +8,7 @@ import { dockerComputer } from "../providers/computer/docker/docker-computer.js"
 import { e2bComputer } from "../providers/computer/e2b/e2b-computer.js";
 import { exeComputer } from "../providers/computer/exe/exe-computer.js";
 import { fakeComputer } from "../providers/computer/fake/fake-computer.js";
+import { huggingfaceComputer } from "../providers/computer/huggingface/huggingface-computer.js";
 import { incusComputer } from "../providers/computer/incus/incus-computer.js";
 import { instaboxComputer } from "../providers/computer/instabox/instabox-computer.js";
 import { kubernetesComputer } from "../providers/computer/kubernetes/kubernetes-computer.js";
@@ -25,6 +26,7 @@ import type { ComputerProviderDefinition } from "./computer-provider-descriptor.
 export const computerProviders = {
   none: noneComputer,
   docker: dockerComputer,
+  huggingface: huggingfaceComputer,
   boat: boatComputer,
   wuying: wuyingComputer,
   e2b: e2bComputer,

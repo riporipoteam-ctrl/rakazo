@@ -393,6 +393,9 @@ export function selectBuiltinToolsForRun(options: {
       ((ownerStartedRun && PERSON_TRIGGERS.has(options.trigger ?? "")) ||
         tool.name !== "suggest_approval_rule") &&
       (options.createBotsAllowed !== false || tool.name !== "spawn_bot") &&
+      // Creating bots is fleet management: the main bot has it on, and the
+      // owner can turn it off for any other bot.
+      (options.fleetManagement !== false || tool.name !== "spawn_bot") &&
       (options.paymentWalletEnabled || !PURCHASE_TOOL_NAMES.has(tool.name)) &&
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&

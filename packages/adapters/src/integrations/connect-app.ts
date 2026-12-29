@@ -5,15 +5,19 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { McpSourcePreset } from "@rakazo/contracts";
 import { spaceToolKey } from "@rakazo/contracts";
+import type { IntegrationInstallScopeKind } from "@rakazo/core";
 import {
   appConnectCard,
+  installScopeLabel,
   MCP_PRESET_CONNECTOR_ID,
   matchAppCatalog,
   matchesAppConnection,
   mcpPresetCatalogItem,
   mcpPresetClientRequirement,
   normalizeMcpEndpoint,
+  presetAuthType,
   presetsOutsideCatalog,
+  resolveIntegrationInstallScope,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -160,6 +164,7 @@ export async function connectApp(
   app: unknown,
   effectId: string,
   presets: readonly McpSourcePreset[] = [],
+  installFor: { scope?: unknown; botNames?: unknown } = {},
 ) {
   if (typeof app !== "string" || !app.trim() || app.length > 100) {
     return { error: "Provide an app name or slug of at most 100 characters." };
@@ -205,6 +210,40 @@ export async function connectApp(
     if (error instanceof ToolNotAllowedError) return { error: error.message };
     throw error;
   }
+  const requestedScope: IntegrationInstallScopeKind =
+    installFor.scope === "all_bots" || installFor.scope === "bots" ? installFor.scope : "self";
+  const presetForScope =
+    entry.connectorId === MCP_PRESET_CONNECTOR_ID
+      ? presets.find((candidate) => candidate.id.toLowerCase() === entry.slug.toLowerCase())
+      : undefined;
+  let installScope: ReturnType<typeof resolveIntegrationInstallScope> | undefined;
+  if (requestedScope !== "self") {
+    const bots = await deps.prisma.bot.findMany({
+      where: { spaceId: target.spaceId, userId: context.userId, archivedAt: null },
+      select: { id: true, name: true, primaryForUserId: true },
+    });
+    const names = Array.isArray(installFor.botNames)
+      ? installFor.botNames.filter((name): name is string => typeof name === "string")
+      : [];
+    const targetBots = [];
+    for (const name of names) {
+      const bot = bots.find(
+        (candidate) =>
+          candidate.id === name || candidate.name.toLowerCase() === name.trim().toLowerCase(),
+      );
+      if (!bot) return { error: `No bot named "${name}" in this space.` };
+      targetBots.push({ id: bot.id, name: bot.name });
+    }
+    installScope = resolveIntegrationInstallScope({
+      requesterBotId: target.botId,
+      requesterIsPrimary:
+        bots.find((bot) => bot.id === target.botId)?.primaryForUserId === context.userId,
+      requested: requestedScope,
+      targetBots,
+      authType: presetForScope ? presetAuthType(presetForScope) : entry.noAuth ? "none" : "oauth",
+    });
+    if (!installScope.allowed) return { error: installScope.reason };
+  }
   const provider = providers.find((provider) => provider.describe().id === entry.connectorId);
   const matching = context.connectedConnections?.filter(
     (row) =>
@@ -236,7 +275,16 @@ export async function connectApp(
       : undefined;
   const oauthEndpoint = preset?.signIn && !preset.deviceFlow && preset.url;
   if (entry.connected && !reconnect && (orgOnly || (!provider && !oauthEndpoint)))
-    return { status: "connected", accessVerified: false };
+    return {
+      status: "connected",
+      accessVerified: false,
+      ...(installScope?.allowed && installScope.scope.kind !== "self"
+        ? {
+            message:
+              "Already connected. Managed apps and installed sources are available to every bot in this space; change per-bot access in Integrations if needed.",
+          }
+        : {}),
+    };
 
   // A saved OAuth client alone can mark a preset connected, even before sign-in succeeds.
   const parent = oauthEndpoint
@@ -259,7 +307,16 @@ export async function connectApp(
       )
     : undefined;
   const block = {
-    ...appConnectCard({ ...entry, connected: false }),
+    ...appConnectCard(
+      { ...entry, connected: false },
+      installScope?.allowed
+        ? {
+            kind: installScope.scope.kind,
+            botIds: installScope.scope.botIds,
+            botNames: installScope.scope.botNames,
+          }
+        : undefined,
+    ),
     ...(oauthEndpoint ? { requestedByUserId: context.userId } : {}),
     ...(orgOnly && reconnect ? { organizationConnectionId: shared.id } : {}),
     ...(parent
@@ -292,6 +349,7 @@ export async function connectApp(
       for (const candidate of storedMessageBlocks(message)) {
         if (
           matchesAppConnection(candidate, entry.connectorId, entry.slug, DEFAULT_CONNECTOR_ID) &&
+          (candidate.installScope?.kind ?? "self") === (block.installScope?.kind ?? "self") &&
           candidate.organizationConnectionId === block.organizationConnectionId &&
           candidate.status !== "dismissed"
         )
@@ -358,6 +416,10 @@ export async function connectApp(
   }
   return {
     status: "pending",
-    message: `${shown} Wait for the user to connect the app.`,
+    message: `${shown} Wait for the user to connect the app.${
+      installScope?.allowed && installScope.scope.kind !== "self"
+        ? ` ${installScopeLabel(installScope.scope)}; the card is the user's approval for that access.`
+        : ""
+    }`,
   };
 }

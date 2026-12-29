@@ -33,11 +33,12 @@ describe("resolveDeploymentModel", () => {
       ANTHROPIC_API_KEY: "sk-ant-key",
       DEEPSEEK_API_KEY: "sk-deepseek-key",
     };
+    // No provider chosen: jolts S1 on the jolts provider, unconfigured without its key.
     expect(resolveDeploymentModel(both)).toEqual({
-      provider: "openrouter",
-      model: "anthropic/claude-haiku-5.5",
-      key: "or-key",
-      configured: true,
+      provider: "groq",
+      model: "openai/gpt-oss-120b",
+      key: undefined,
+      configured: false,
       hostCredentials: false,
     });
     // Switching the provider switches the key with it.

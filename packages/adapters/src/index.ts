@@ -14,6 +14,7 @@ export * from "./approvals/decision-models.js";
 export * from "./approvals/http-decisions.js";
 export * from "./approvals/scripted-auto-review.js";
 export * from "./billing/billing-emulator.js";
+export * from "./billing/jolts-limits.js";
 export * from "./billing/plan-limits.js";
 export * from "./bots/agent-connections.js";
 export * from "./bots/agent-import-settings.js";

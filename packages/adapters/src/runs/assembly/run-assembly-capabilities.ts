@@ -208,6 +208,23 @@ export async function startTurnModel(
       selected.fixedPersonalConnection ||
       selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX),
     parts.records.mainRole,
+    {
+      provider: selectedProvider,
+      modelId: selectedModelId,
+      // A plain connection id is the credential; organization/credit ids fund named
+      // models only, so those runs get no sibling fallback.
+      ...(selected.credential?.id
+        ? { credentialId: selected.credential.id }
+        : selected.connectionId &&
+            !selected.connectionId.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX) &&
+            !selected.connectionId.startsWith("credits:")
+          ? { credentialId: selected.connectionId }
+          : {}),
+      allowSiblings:
+        !modelLocked &&
+        !selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX) &&
+        !selected.connectionId?.startsWith("credits:"),
+    },
   );
   const started = await startRunModel(
     { ...deps, billingEnabled },

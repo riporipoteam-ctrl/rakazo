@@ -224,6 +224,7 @@ export const integrationTools: ToolHandlers = {
         args.app,
         applied?.effect.id ?? runScopedToolExecutionId(runId, executionId),
         presets,
+        { scope: args.for, botNames: args.bot_names },
       ),
     );
   },

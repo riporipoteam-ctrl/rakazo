@@ -56,6 +56,13 @@ export const duckDuckGoHtmlSearchBackend: KeylessHtmlSearchBackend = {
   parse: parseDuckDuckGoResults,
 };
 
+/** DuckDuckGo's lite form: plainer markup, challenged on a different schedule than html. */
+export const duckDuckGoLiteSearchBackend: KeylessHtmlSearchBackend = {
+  id: "duckduckgo-lite",
+  endpoint: "https://lite.duckduckgo.com/lite/",
+  parse: parseDuckDuckGoLiteResults,
+};
+
 /** Every PDF starts with `%PDF-`, whatever type the server labels it. */
 function isPdf(body: Uint8Array): boolean {
   return new TextDecoder().decode(body.subarray(0, 5)) === "%PDF-";
@@ -65,7 +72,7 @@ function isPdf(body: Uint8Array): boolean {
 export class KeylessHttpWebProvider implements WebProvider {
   private readonly fetchImpl?: typeof globalThis.fetch;
   private readonly resolveHostname?: ResolveHostname;
-  private readonly searchBackend: KeylessHtmlSearchBackend;
+  private readonly searchBackends: readonly KeylessHtmlSearchBackend[];
   private readonly searchTimeoutMs: number;
   private readonly fetchTimeoutMs: number;
   private readonly maxBufferBytes: number;
@@ -74,7 +81,11 @@ export class KeylessHttpWebProvider implements WebProvider {
   constructor(options: KeylessHttpWebOptions = {}) {
     this.fetchImpl = options.fetch;
     this.resolveHostname = options.resolveHostname;
-    this.searchBackend = options.searchBackend ?? duckDuckGoHtmlSearchBackend;
+    // A configured backend is the only one; the default tries html, then lite, so one
+    // endpoint's bot challenge does not take search down with it.
+    this.searchBackends = options.searchBackend
+      ? [options.searchBackend]
+      : [duckDuckGoHtmlSearchBackend, duckDuckGoLiteSearchBackend];
     this.searchTimeoutMs = options.searchTimeoutMs ?? 15_000;
     this.fetchTimeoutMs = options.fetchTimeoutMs ?? 15_000;
     this.maxBufferBytes = options.maxBufferBytes ?? 5 * 1024 * 1024;
@@ -101,7 +112,31 @@ export class KeylessHttpWebProvider implements WebProvider {
     const query = request.query.trim();
     if (!query) throw new Error("query is required");
     const maxResults = clampMaxResults(request.maxResults);
-    const searchUrl = new URL(this.searchBackend.endpoint);
+    const signal = request.signal ?? context.signal;
+    let lastError: unknown;
+    for (const [index, backend] of this.searchBackends.entries()) {
+      try {
+        const hits = await this.searchOnce(backend, query, maxResults, signal);
+        // An empty page from one endpoint can be a challenge in disguise; the next
+        // endpoint gets its chance before the search is called empty.
+        if (hits.length || index === this.searchBackends.length - 1) return hits;
+      } catch (error) {
+        if (signal.aborted) throw error;
+        lastError = error;
+      }
+    }
+    throw lastError instanceof WebProviderBusyError
+      ? lastError
+      : new WebProviderBusyError(SEARCH_UNAVAILABLE);
+  }
+
+  private async searchOnce(
+    backend: KeylessHtmlSearchBackend,
+    query: string,
+    maxResults: number,
+    signal: AbortSignal,
+  ): Promise<WebSearchHit[]> {
+    const searchUrl = new URL(backend.endpoint);
     searchUrl.searchParams.set("q", query);
     const { body, status } = await fetchSafeWebText(searchUrl.href, {
       fetch: this.fetchImpl,
@@ -109,10 +144,10 @@ export class KeylessHttpWebProvider implements WebProvider {
       timeoutMs: this.searchTimeoutMs,
       maxBytes: 1024 * 1024,
       userAgent: this.userAgent,
-      signal: request.signal ?? context.signal,
+      signal,
     });
     if (status !== 200) throw new WebProviderBusyError(SEARCH_UNAVAILABLE);
-    return this.searchBackend.parse(body, maxResults);
+    return backend.parse(body, maxResults);
   }
 
   async fetch(request: WebFetchRequest, context: AdapterContext): Promise<WebFetchResult> {
@@ -179,7 +214,43 @@ export async function parseDuckDuckGoResults(
   }
   if (
     results.length === 0 &&
-    document.querySelector('form#challenge-form, form[action*="/anomaly.js"]')
+    document.querySelector('form#challenge-form, form[action*="/anomaly.js"], .anomaly-modal')
+  ) {
+    throw new WebProviderBusyError(SEARCH_UNAVAILABLE);
+  }
+  return results;
+}
+
+/**
+ * Lite results are table rows: an `a.result-link` row, then a `td.result-snippet` row.
+ * Links and snippets pair up in document order.
+ */
+export async function parseDuckDuckGoLiteResults(
+  html: string,
+  maxResults: number,
+): Promise<WebSearchHit[]> {
+  const { JSDOM } = await import("jsdom");
+  const document = new JSDOM(html, { url: duckDuckGoLiteSearchBackend.endpoint }).window.document;
+  const snippets = Array.from(document.querySelectorAll(".result-snippet"), (node) =>
+    normalizeWhitespace(node.textContent ?? ""),
+  );
+  const results: WebSearchHit[] = [];
+  for (const [index, link] of Array.from(document.querySelectorAll("a.result-link")).entries()) {
+    const title = normalizeWhitespace(link.textContent ?? "");
+    let url: string;
+    try {
+      const parsed = new URL(unwrapDuckDuckGoUrl(link.getAttribute("href") ?? ""));
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") continue;
+      url = parsed.href;
+    } catch {
+      continue;
+    }
+    if (title && url) results.push({ title, url, snippet: snippets[index] ?? "" });
+    if (results.length >= maxResults) break;
+  }
+  if (
+    results.length === 0 &&
+    document.querySelector('form#challenge-form, form[action*="/anomaly.js"], .anomaly-modal')
   ) {
     throw new WebProviderBusyError(SEARCH_UNAVAILABLE);
   }

@@ -127,7 +127,8 @@ export class FishAudioVoiceProvider implements VoiceProvider {
   async synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip> {
     const signal = deadlineSignal(60_000, request.signal ?? context.signal);
     const model = resolveFishSpeechModel(request.model);
-    const res = await fetch(`${API}/v1/tts`, {
+    const voiceId = request.voiceId.trim();
+    const res = await fetchFish(`${API}/v1/tts`, {
       method: "POST",
       headers: {
         ...fishAudioHeaders(request.apiKey),
@@ -137,7 +138,8 @@ export class FishAudioVoiceProvider implements VoiceProvider {
       },
       body: JSON.stringify({
         text: request.text,
-        reference_id: request.voiceId,
+        // No reference speaks with Fish Audio's own default voice.
+        ...(voiceId && voiceId !== "default" ? { reference_id: voiceId } : {}),
         format: "mp3",
         mp3_bitrate: 64,
         latency: "balanced",
@@ -167,7 +169,7 @@ export class FishAudioVoiceProvider implements VoiceProvider {
     const language = voiceLanguageHint(request.language);
     if (language) form.set("language", language);
     const model = resolveFishTranscriptionModel();
-    const res = await fetch(`${API}/v1/asr`, {
+    const res = await fetchFish(`${API}/v1/asr`, {
       method: "POST",
       headers: { ...fishAudioHeaders(request.apiKey), model },
       body: form,
@@ -260,6 +262,48 @@ function modelPageHasMore(body: unknown, pageNumber: number, itemCount: number):
 
 function fishAudioHeaders(apiKey: string): Record<string, string> {
   return { authorization: `Bearer ${apiKey}` };
+}
+
+const FISH_ATTEMPTS = 3;
+
+/**
+ * One Fish request, retried on the failures a call should ride out: rate limits, Fish-side
+ * 5xx and dropped connections. A refusal Fish means (bad key, bad voice) returns at once.
+ * The caller's deadline bounds the whole sequence, backoff included.
+ */
+async function fetchFish(url: string, init: RequestInit & { signal: AbortSignal }) {
+  for (let attempt = 1; ; attempt += 1) {
+    let res: Response;
+    try {
+      res = await fetch(url, init);
+    } catch (error) {
+      if (attempt >= FISH_ATTEMPTS || init.signal.aborted) throw error;
+      await fishBackoff(attempt, undefined, init.signal);
+      continue;
+    }
+    if (res.ok || attempt >= FISH_ATTEMPTS || (res.status !== 429 && res.status < 500)) return res;
+    const retryAfter = res.headers.get("retry-after");
+    await res.body?.cancel().catch(() => undefined);
+    await fishBackoff(attempt, retryAfter, init.signal);
+  }
+}
+
+function fishBackoff(attempt: number, retryAfter: string | null | undefined, signal: AbortSignal) {
+  const asked = retryAfter ? Number(retryAfter) * 1000 : Number.NaN;
+  const delay = Number.isFinite(asked)
+    ? Math.min(Math.max(asked, 0), 5_000)
+    : 400 * 2 ** (attempt - 1) + Math.random() * 250;
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, delay);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
 }
 
 /**

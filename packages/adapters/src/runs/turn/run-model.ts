@@ -14,6 +14,7 @@ import {
 } from "@rakazo/contracts";
 import { isTimeoutError, MISSING_MODEL_RUN_ERROR, savedThinkingLevel } from "@rakazo/core";
 import { readSpacePolicy } from "@rakazo/db";
+import { assertJoltsFreeLimit, JoltsLimitError } from "../../billing/jolts-limits.js";
 import {
   approvedModelCreditOffering,
   modelCreditOfferings,
@@ -94,6 +95,7 @@ export function isTerminalModelSetupError(error: unknown): boolean {
     error instanceof UnavailableModelForAuthError ||
     error instanceof ModelCreditConnectionUnavailableError ||
     error instanceof HostedModelCreditsRequiredError ||
+    error instanceof JoltsLimitError ||
     isRetiredModelCredentialError(error) ||
     (error instanceof Error &&
       (error.message === CLOUDFLARE_AI_GATEWAY_CONFIG_MESSAGE ||
@@ -103,6 +105,7 @@ export function isTerminalModelSetupError(error: unknown): boolean {
 
 /** Bounded failure reason for model setup/fallback logs, without leaking raw error text. */
 export function modelSetupFailureReason(error: unknown): string {
+  if (error instanceof JoltsLimitError) return "jolts_limit";
   if (error instanceof HostedModelCreditsRequiredError) return "credits_required";
   if (error instanceof ModelCreditConnectionUnavailableError)
     return "credit_connection_unavailable";
@@ -248,6 +251,11 @@ export async function resolveModelKey(...args: Parameters<typeof resolveModelKey
     args[7] = { ...args[7], requireStoredSecret: false };
   }
   const credential = args[3];
+  // Free jolts tiers are bounded per user. A personal connection spends its owner's
+  // quota, and a credits deployment is governed by its credit balance instead.
+  if (!credential && !operatorFunded && !billingEnabled) {
+    await assertJoltsFreeLimit(deps.prisma, userId, args[5]);
+  }
   const material = await resolveModelKeyMaterial(...args);
   const deployment = resolveDeploymentModel();
   // Local and compatible endpoints can intentionally be keyless. Host auth is

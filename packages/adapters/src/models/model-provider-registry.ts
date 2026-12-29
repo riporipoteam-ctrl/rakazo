@@ -56,7 +56,7 @@ import { groqRequestContextWindow } from "../providers/model/groq/request-budget
 import { OpenRouterUsageLookup } from "./endpoints/openrouter-usage.js";
 
 /**
- * What Rakazo knows about a model provider beyond the model registry it runs on. A provider
+ * What jolts knows about a model provider beyond the model registry it runs on. A provider
  * without an entry is used exactly as the registry describes it.
  */
 export interface ModelProviderDefinition {
@@ -71,6 +71,12 @@ export interface ModelProviderDefinition {
   recommendedModel?: string;
   /** A small, cheap model that checks actions in Auto when nobody chose an approval model. */
   reviewModel?: string;
+  /**
+   * Other models on the same connection a run may fall back to, in order, after any backups
+   * the member chose. Same account and key, so a rate-limited or unavailable model does not
+   * end the run when a sibling can serve it. Only list models every connection can run.
+   */
+  fallbackModels?: readonly string[];
   /** How the provider's keys start, shown in an empty key field. */
   keyPlaceholder?: string;
   /** What a new subscription sign-in runs, where the plan covers a stronger model than a key. */
@@ -108,7 +114,7 @@ export interface ModelProviderDefinition {
     billing: string;
     signInCommand: string;
   };
-  /** Subscription sign-in Rakazo offers. */
+  /** Subscription sign-in jolts offers. */
   signIn?: {
     mode: ModelOAuthSignInMode;
     loginLabel: string;
@@ -203,7 +209,7 @@ export const modelProviders = {
       loginLabel: "Sign in with ChatGPT",
       hint: "ChatGPT Plus/Pro",
       billing:
-        "Sign in with ChatGPT Plus or Pro. Uses your OpenAI subscription. Rakazo does not pay.",
+        "Sign in with ChatGPT Plus or Pro. Uses your OpenAI subscription. jolts does not pay.",
       setup: {
         label: "Turn on device code sign-in in ChatGPT security settings",
         url: "https://chatgpt.com/#settings/Security",
@@ -316,10 +322,17 @@ export const modelProviders = {
     routingFields: ["projectId", "region"],
   },
   // Retired, answered with "does not exist" / "no longer available".
+  // The jolts provider: shown as "Jolts", its GPT-OSS model is Jolts S1 (the default) and
+  // its Qwen models are Jolts S2. Internal ids stay the real upstream ones.
   groq: {
+    displayName: "Jolts",
     requestContextWindow: groqRequestContextWindow,
     recommendedModel: "openai/gpt-oss-120b",
+    deployment: { keyEnv: "GROQ_API_KEY", defaultModel: "openai/gpt-oss-120b" },
     unservedModels: ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"],
+    // Fastest first; the running model is dropped from its own list, so a rate-limited
+    // GPT-OSS 20B run continues on 120B, then Qwen, and a Qwen run on GPT-OSS.
+    fallbackModels: ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3-32b"],
   },
   minimax: { recommendedModel: "MiniMax-M3", unservedModels: ["MiniMax-M2.7"] },
   "minimax-cn": { recommendedModel: "MiniMax-M3" },
@@ -348,7 +361,7 @@ export const modelProviders = {
       mode: "device-code",
       loginLabel: "Sign in with GitHub Copilot",
       hint: "Copilot",
-      billing: "Sign in with GitHub Copilot. Uses your Copilot subscription. Rakazo does not pay.",
+      billing: "Sign in with GitHub Copilot. Uses your Copilot subscription. jolts does not pay.",
     },
   },
   xai: {
@@ -357,7 +370,7 @@ export const modelProviders = {
       mode: "device-code",
       loginLabel: "Sign in with SuperGrok or X Premium",
       hint: "SuperGrok / key",
-      billing: "Sign in with SuperGrok or X Premium, or paste an xAI API key. Rakazo does not pay.",
+      billing: "Sign in with SuperGrok or X Premium, or paste an xAI API key. jolts does not pay.",
     },
   },
   deepseek: {
@@ -388,7 +401,7 @@ export const modelProviders = {
     cliConnection: {
       displayName: "Claude Code (CLI)",
       hint: "Claude Code (local CLI)",
-      billing: "Uses your local Claude Code CLI sign-in and Claude plan. Rakazo does not pay.",
+      billing: "Uses your local Claude Code CLI sign-in and Claude plan. jolts does not pay.",
       signInCommand: CLAUDE_CODE_SIGN_IN_COMMAND,
     },
   },
@@ -397,7 +410,7 @@ export const modelProviders = {
     cliConnection: {
       displayName: "OpenCode (CLI)",
       hint: "OpenCode (local CLI)",
-      billing: "Uses your local OpenCode CLI sign-in and plans. Rakazo does not pay.",
+      billing: "Uses your local OpenCode CLI sign-in and plans. jolts does not pay.",
       signInCommand: OPENCODE_SIGN_IN_COMMAND,
     },
   },
@@ -406,7 +419,7 @@ export const modelProviders = {
     cliConnection: {
       displayName: "Gemini (Antigravity CLI)",
       hint: "Gemini plan (local CLI)",
-      billing: "Uses your local Antigravity CLI sign-in and Google plan. Rakazo does not pay.",
+      billing: "Uses your local Antigravity CLI sign-in and Google plan. jolts does not pay.",
       signInCommand: ANTIGRAVITY_SIGN_IN_COMMAND,
     },
   },
@@ -415,7 +428,7 @@ export const modelProviders = {
     cliConnection: {
       displayName: "Kimi Code (CLI)",
       hint: "Kimi Code (local CLI)",
-      billing: "Uses your local Kimi Code CLI sign-in and Kimi plan. Rakazo does not pay.",
+      billing: "Uses your local Kimi Code CLI sign-in and Kimi plan. jolts does not pay.",
       signInCommand: KIMI_CODE_SIGN_IN_COMMAND,
     },
   },
@@ -424,7 +437,7 @@ export const modelProviders = {
     cliConnection: {
       displayName: "Mistral Vibe (CLI)",
       hint: "Mistral Vibe (local CLI)",
-      billing: "Uses your local Mistral Vibe CLI sign-in and Mistral account. Rakazo does not pay.",
+      billing: "Uses your local Mistral Vibe CLI sign-in and Mistral account. jolts does not pay.",
       signInCommand: MISTRAL_VIBE_SIGN_IN_COMMAND,
     },
   },

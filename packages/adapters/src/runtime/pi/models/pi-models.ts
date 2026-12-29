@@ -14,6 +14,7 @@ import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
   trimEndChars,
 } from "@rakazo/contracts";
+import { joltsModelDisplayName } from "@rakazo/core";
 import {
   approvedModelCreditOffering,
   modelCreditOfferings,
@@ -116,7 +117,7 @@ export function hiddenCatalogModel(entry: { provider: string; id: string }): boo
 const hiddenCatalogKeys = new Set<string>();
 const pricedCatalogKeys = new Set<string>();
 
-/** Rakazo credits reserve a call's price before sending it, so they only run a model with one. */
+/** jolts credits reserve a call's price before sending it, so they only run a model with one. */
 export function creditsCanPriceModel(entry: { provider: string; id: string }): boolean {
   if (modelCreditOfferings()) return Boolean(approvedModelCreditOffering(entry.provider, entry.id));
   listPiCatalog();
@@ -387,8 +388,11 @@ export function catalogModelLabel(
   const marker = latestMarkerStart(label);
   if (marker >= 0) {
     const base = label.slice(0, marker).trim();
-    if (!base) return label;
-    return isAliasModelId(id, providerModelIds) ? `${base} (auto-updates)` : base;
+    if (!base) return joltsModelDisplayName(id, label);
+    return joltsModelDisplayName(
+      id,
+      isAliasModelId(id, providerModelIds) ? `${base} (auto-updates)` : base,
+    );
   }
   const snapshot = trailingSnapshotDate(label);
   if (
@@ -396,9 +400,9 @@ export function catalogModelLabel(
     !idHasSnapshotDate(id, snapshot.digits) &&
     !isAliasModelId(id, providerModelIds)
   ) {
-    return label.slice(0, snapshot.start);
+    return joltsModelDisplayName(id, label.slice(0, snapshot.start));
   }
-  return label;
+  return joltsModelDisplayName(id, label);
 }
 
 /** Trailing 4-, 6-, or 8-digit snapshot date token preceded by whitespace and a non-empty base. */
@@ -448,18 +452,18 @@ function catalogBilling(
   const signInMeta = modelProviderDefinition(providerId)?.signIn;
   if (signInMeta) return signInMeta.billing;
   if (providerId === LOCAL_PROVIDER_ID) {
-    return "Runs on infrastructure configured by the server operator. No model charges from Rakazo.";
+    return "Runs on infrastructure configured by the server operator. No model charges from jolts.";
   }
   if (providerId === OPENAI_COMPATIBLE_PROVIDER_ID) {
-    return "Runs on a URL you control. Rakazo does not pay for model usage.";
+    return "Runs on a URL you control. jolts does not pay for model usage.";
   }
   if (opts.oauth && !opts.apiKey) {
-    return `${name} subscription login is not in the Rakazo UI yet. Skip if this deployment already has credentials.`;
+    return `${name} subscription login is not in the jolts UI yet. Skip if this deployment already has credentials.`;
   }
   if (opts.apiKey) {
-    return `Uses your ${name} API key. Rakazo does not pay for model usage.`;
+    return `Uses your ${name} API key. jolts does not pay for model usage.`;
   }
-  return `Uses your ${name} key. Rakazo does not pay for model usage.`;
+  return `Uses your ${name} key. jolts does not pay for model usage.`;
 }
 
 export const scriptedCatalogEntry: PiCatalogEntry = {

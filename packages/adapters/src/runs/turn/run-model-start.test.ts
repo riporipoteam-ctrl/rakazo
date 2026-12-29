@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { aiRecipient } from "../../models/ai-consent.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { runModelBackups, startRunModel } from "./run-model-start.js";
+import { runModelBackups, siblingFallbackChoices, startRunModel } from "./run-model-start.js";
 
 it("starts on the authorized organization key without hosted model access", async () => {
   const load = vi.fn(async () => "fixture-organization-key");
@@ -119,4 +119,61 @@ it("uses the turn's backup snapshot and still checks the member's declined provi
   });
   expect(await choices.load()).toEqual([kept]);
   expect(read).not.toHaveBeenCalled();
+});
+
+it("offers same-connection siblings after chosen backups, without repeating either", async () => {
+  const deps = {
+    prisma: { aiDataDecision: { findMany: async () => [] } },
+    billingEnabled: false,
+  } as unknown as ExecutorDeps;
+  const run = { id: "run", userId: "user", spaceId: "space", modelPinned: false };
+  const primary = {
+    provider: "groq",
+    modelId: "openai/gpt-oss-20b",
+    credentialId: "connection-1",
+    allowSiblings: true,
+  };
+  expect(siblingFallbackChoices(primary).map((choice) => choice.modelId)).toEqual([
+    "openai/gpt-oss-120b",
+    "qwen/qwen3-32b",
+  ]);
+  expect(
+    siblingFallbackChoices({ ...primary, modelId: "qwen/qwen3-32b" }).map(
+      (choice) => choice.modelId,
+    ),
+  ).toEqual(["openai/gpt-oss-20b", "openai/gpt-oss-120b"]);
+  expect(siblingFallbackChoices({ ...primary, allowSiblings: false })).toEqual([]);
+  expect(
+    siblingFallbackChoices({ provider: "anthropic", modelId: "fixture", allowSiblings: true }),
+  ).toEqual([]);
+
+  // Chosen backups lead; a sibling already chosen is not repeated.
+  const withChosen = runModelBackups(
+    deps,
+    run,
+    {},
+    false,
+    vi.fn(),
+    false,
+    {
+      primary: { provider: "groq", modelId: "openai/gpt-oss-20b", credentialId: "connection-1" },
+      backups: [
+        { provider: "google", modelId: "fixture-chosen" },
+        { provider: "groq", modelId: "openai/gpt-oss-120b", credentialId: "connection-1" },
+      ],
+    },
+    primary,
+  );
+  expect((await withChosen.load()).map((choice) => choice.modelId)).toEqual([
+    "fixture-chosen",
+    "openai/gpt-oss-120b",
+    "qwen/qwen3-32b",
+  ]);
+
+  // A composer-picked primary blocks account backups, not same-connection siblings.
+  const fixed = runModelBackups(deps, run, {}, false, vi.fn(), true, undefined, primary);
+  expect(await fixed.load()).toEqual([
+    { provider: "groq", modelId: "openai/gpt-oss-120b", credentialId: "connection-1" },
+    { provider: "groq", modelId: "qwen/qwen3-32b", credentialId: "connection-1" },
+  ]);
 });

@@ -219,6 +219,10 @@ export const fleetTools: ToolHandlers = {
       }
       computerMode = value;
     }
+    const colorArg = args.color != null && args.color !== "" ? String(args.color) : undefined;
+    if (colorArg && !/^#[0-9a-fA-F]{6}$/.test(colorArg)) {
+      return call.finish({ error: "color must be a hex value like #2563EB." });
+    }
     const spawned = await spawnBot(deps, {
       spawnedBy: {
         id: bot.id,
@@ -232,6 +236,7 @@ export const fleetTools: ToolHandlers = {
       instructions: args.instructions ? String(args.instructions) : undefined,
       prompt: args.prompt ? String(args.prompt) : undefined,
       computerMode,
+      color: colorArg,
     });
     if ("error" in spawned) return call.finish(spawned);
     if (!(await call.persistEffectResult(spawned))) return uncertainEffectResult(name);

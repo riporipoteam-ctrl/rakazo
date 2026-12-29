@@ -16,6 +16,8 @@ export interface SandboxProviderOptions {
   supervisorToken?: string;
   e2bApiKey?: string;
   novitaApiKey?: string;
+  huggingfaceComputerUrl?: string;
+  huggingfaceComputerSecret?: string;
   sandboxTemplate?: string;
   onUnsafeStop?: (providerRef: string) => Promise<void>;
   /** Whether another running computer still uses the same provider resource. */
