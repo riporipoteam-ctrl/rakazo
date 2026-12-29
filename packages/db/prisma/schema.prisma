@@ -3999,6 +3999,8 @@ model SpeechCost {
   /// The organization the Space belonged to when charged, so usage outlives the Space.
   organizationId String?
   callId String?
+  /// Client-chosen id grouping the utterances of one spoken reply, for free voice limits.
+  voiceMessageId String?
   provider String
   operation String
   model String

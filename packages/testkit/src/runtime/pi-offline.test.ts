@@ -106,7 +106,13 @@ describe("real Pi against an offline model HTTP endpoint", () => {
         { type: "text", text: "Saved." },
       ]);
       expect(events.at(-1)).toEqual({ type: "done", text: "Saved." });
-      expect(delay.mock.calls.map(([delayMs]) => delayMs)).toEqual([2_000, 8_000]);
+      // Backoffs double from 2s, jittered to between half and all of each step.
+      const delays = delay.mock.calls.map(([delayMs]) => delayMs);
+      expect(delays).toHaveLength(2);
+      expect(delays[0]).toBeGreaterThanOrEqual(1_000);
+      expect(delays[0]).toBeLessThanOrEqual(2_000);
+      expect(delays[1]).toBeGreaterThanOrEqual(4_000);
+      expect(delays[1]).toBeLessThanOrEqual(8_000);
     } finally {
       delay.mockRestore();
     }

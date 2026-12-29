@@ -28,7 +28,7 @@ export interface SpeechPrice {
   version: string;
 }
 
-type SpeechScope = { userId: string; spaceId: string; callId?: string };
+type SpeechScope = { userId: string; spaceId: string; callId?: string; voiceMessageId?: string };
 
 /** The ledger call a speech request holds its price under; a live session's renewals add `:n`. */
 const speechCallId = (id: string, segment = 0) =>
@@ -116,10 +116,13 @@ async function recordSpeechCost(
 ) {
   await prisma.$executeRaw`
     INSERT INTO speech_costs
-      (id, "userId", "spaceId", "organizationId", "callId", provider, operation, model, unit,
+      (id, "userId", "spaceId", "organizationId", "callId", "voiceMessageId", provider, operation,
+       model, unit,
        "reservedMicros", "accountedMicros", "pricingSource", "pricingVersion", "microsPerUnit")
     VALUES (${id}, ${scope.userId}, ${scope.spaceId}, ${organizationId},
-      ${scope.callId === undefined ? null : storedText(scope.callId)}, ${storedText(provider)},
+      ${scope.callId === undefined ? null : storedText(scope.callId)},
+      ${scope.voiceMessageId === undefined ? null : storedText(scope.voiceMessageId)},
+      ${storedText(provider)},
       ${operation}, ${storedText(price.model)}, ${price.unit}, ${BigInt(heldMicros)},
       ${BigInt(heldMicros)}, ${storedText(price.source)}, ${storedText(price.version)},
       ${price.microsPerUnit})`;
@@ -184,6 +187,38 @@ export async function admitSpeech(
     );
   });
   return id;
+}
+
+export interface VoiceUsageRow {
+  id: string;
+  voiceMessageId: string | null;
+  createdAt: Date;
+}
+
+/**
+ * One account's operator-funded spoken utterances since `since`, oldest first, for free voice
+ * limits. A request the provider refused settles at zero units and does not count; a pending
+ * one counts, so parallel requests cannot each claim the last free reply. Capped well past
+ * any free allowance: more rows than the cap already means the limit is spent.
+ */
+export async function voiceUsageRows(
+  prisma: PrismaClient,
+  userId: string,
+  since: Date,
+): Promise<VoiceUsageRow[]> {
+  return runAsSystem("Count operator-funded voice messages for the authenticated account", () =>
+    prisma.speechCost.findMany({
+      where: {
+        userId,
+        operation: "synthesize",
+        createdAt: { gte: since },
+        NOT: { state: "estimated", units: 0 },
+      },
+      select: { id: true, voiceMessageId: true, createdAt: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 10_000,
+    }),
+  );
 }
 
 /** How many seconds one live hold covers: the price's largest hold, the longest, and the funds. */
