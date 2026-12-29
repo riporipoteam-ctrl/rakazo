@@ -36,6 +36,8 @@ const providerState = vi.hoisted(() => ({
 vi.mock("@rakazo/core", async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
   abortableDelay: providerState.delay,
+  // Exact backoff assertions below; jitter itself is covered in core.
+  jitterMs: (ms: number) => ms,
 }));
 
 vi.mock("@earendil-works/pi-agent-core", async (importOriginal) => {

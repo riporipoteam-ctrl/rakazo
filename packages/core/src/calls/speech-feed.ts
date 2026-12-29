@@ -8,6 +8,11 @@ export type SpeechFeedVoice<Clip> = {
   render(utterance: string, signal: AbortSignal): Promise<Clip>;
   /** Plays one clip to its end, or until `signal` aborts; rejects when it cannot play. */
   play(clip: Clip, utterance: string, signal: AbortSignal): Promise<void>;
+  /**
+   * A failed utterance, reported as playback reaches it. Return true to skip it and say the
+   * rest, so one bad clip does not end a call; false fails the feed as without this hook.
+   */
+  onUtteranceError?(error: unknown, utterance: string): boolean;
 };
 
 export type SpeechFeed = {
@@ -28,8 +33,8 @@ type Item<Clip> =
   | { utterance: string; clip?: Promise<Outcome<Clip>> }
   /** Everything one push asked for has been said. */
   | { said: () => void }
-  /** A push that could not be prepared: the feed fails once playback reaches it. */
-  | { error: unknown };
+  /** A push that could not be prepared: the feed fails once playback reaches it, unless skipped. */
+  | { error: unknown; said: () => void };
 
 /**
  * Says texts in the order they are pushed, as one stream. Each text is prepared as soon as it
@@ -86,19 +91,26 @@ export function createSpeechFeed<Clip>(voice: SpeechFeedVoice<Clip>): SpeechFeed
           wake = null;
           continue;
         }
+        if ("error" in item) {
+          items.shift();
+          if (voice.onUtteranceError?.(item.error, "")) {
+            item.said();
+            continue;
+          }
+          end(item);
+          return;
+        }
         if ("said" in item) {
           items.shift();
           item.said();
           continue;
         }
-        if ("error" in item) {
-          end(item);
-          return;
-        }
         item.clip ??= render(item.utterance);
         const clip = await item.clip;
         if (signal.aborted) return;
         if ("error" in clip) {
+          items.shift();
+          if (voice.onUtteranceError?.(clip.error, item.utterance)) continue;
           end(clip);
           return;
         }
@@ -107,7 +119,11 @@ export function createSpeechFeed<Clip>(voice: SpeechFeedVoice<Clip>): SpeechFeed
         try {
           await voice.play(clip.value, item.utterance, signal);
         } catch (error) {
-          if (!signal.aborted) end({ error });
+          playing = false;
+          if (signal.aborted) return;
+          items.shift();
+          if (voice.onUtteranceError?.(error, item.utterance)) continue;
+          end({ error });
           return;
         }
         playing = false;
@@ -130,7 +146,14 @@ export function createSpeechFeed<Clip>(voice: SpeechFeedVoice<Clip>): SpeechFeed
           const utterances = await prepared;
           preparing -= 1;
           if (signal.aborted) return;
-          if ("error" in utterances) items.push(utterances);
+          if ("error" in utterances)
+            items.push({
+              error: utterances.error,
+              said: () => {
+                unsettled.delete(pending);
+                resolve();
+              },
+            });
           else {
             for (const utterance of utterances.value) items.push({ utterance });
             items.push({

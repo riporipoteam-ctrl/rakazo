@@ -455,10 +455,18 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "connect_app",
     description:
-      "Show a card here to connect an app, retry sign-in or add another account, then wait for the user. A saved connection does not prove access.",
+      "Show a card here to connect an app, retry sign-in or add another account, then wait for the user. A saved connection does not prove access. The card is the user's approval: by default the install is for you; only the main bot may set for to all_bots (everybody) or bots with bot_names to install for other bots too.",
     inputSchema: {
       type: "object",
-      properties: { app: { type: "string", minLength: 1, maxLength: 100 } },
+      properties: {
+        app: { type: "string", minLength: 1, maxLength: 100 },
+        for: { type: "string", enum: ["self", "bots", "all_bots"] },
+        bot_names: {
+          type: "array",
+          items: { type: "string", minLength: 1, maxLength: 100 },
+          maxItems: 50,
+        },
+      },
       required: ["app"],
       additionalProperties: false,
     },

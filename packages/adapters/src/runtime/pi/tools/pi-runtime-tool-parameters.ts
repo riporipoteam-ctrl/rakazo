@@ -112,6 +112,7 @@ function builtinParameters(tool: ConnectorTool) {
       instructions: Type.Optional(Type.String()),
       prompt: Type.Optional(Type.String()),
       computer_mode: Type.Optional(stringEnum(["team", "dedicated"], {})),
+      color: Type.Optional(Type.String()),
     });
   }
   if (tool.name === "update_bot") {

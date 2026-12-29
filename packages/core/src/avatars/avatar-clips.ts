@@ -207,7 +207,7 @@ export function avatarClip(name: AvatarClipName): AvatarClip {
 
 /** Which clips each state plays; a pool may repeat a clip to make it likelier. */
 export const AVATAR_CLIP_POOLS: Record<
-  "working" | "idle" | "compactIdle" | "settling" | "thinking",
+  "working" | "idle" | "compactIdle" | "settling" | "thinking" | "waiting" | "done",
   readonly AvatarClipName[]
 > = {
   /** Every clip twice and the spin once, so the spin stays a rare flourish. */
@@ -223,6 +223,10 @@ export const AVATAR_CLIP_POOLS: Record<
   settling: ["still"],
   /** The face has turned into the typing dots, so it only needs to hold still. */
   thinking: ["still"],
+  /** Paused on the user: attentive glances and blinks, no busy scanning or spinning. */
+  waiting: ["glance", "peer", "hold", "blink", "glance", "rest"],
+  /** Just finished: one happy bob and tilt while the avatar settles, then rest. */
+  done: ["bob", "tilt", "bob"],
 };
 
 /** The pose a clip moves: angles in degrees, position in radius units, lid closedness. */

@@ -54,14 +54,24 @@ function seeded(seed: number) {
 }
 
 describe("avatar state", () => {
-  it("shows a busy bot as working, as thinking while it writes, and resting while it waits on you", () => {
+  it("shows a busy bot as working, thinking while it writes, waiting on you, and done when finished", () => {
     expect(avatarLifeState("running")).toBe("working");
     expect(avatarLifeState("queued")).toBe("working");
     expect(avatarLifeState("running", true)).toBe("thinking");
-    expect(avatarLifeState("waiting_input")).toBe("idle");
-    expect(avatarLifeState("waiting_takeover", true)).toBe("idle");
-    for (const status of ["idle", "completed", "failed", "cancelled", undefined])
+    expect(avatarLifeState("waiting_input")).toBe("waiting");
+    expect(avatarLifeState("waiting_takeover", true)).toBe("waiting");
+    expect(avatarLifeState("completed")).toBe("done");
+    for (const status of ["idle", "failed", "cancelled", undefined])
       expect(avatarLifeState(status, true)).toBe("idle");
+  });
+
+  it("plays a waiting bot attentively and a done bot only while it settles", () => {
+    expect(avatarClock({ ...row, state: "waiting" })).toBe("running");
+    expect(avatarClock({ ...row, state: "waiting", reducedMotion: true })).toBe("parked");
+    expect(avatarClock({ ...row, state: "done", settling: true })).toBe("running");
+    expect(avatarClock({ ...row, state: "done" })).toBe("still");
+    expect(avatarClock({ ...row, state: "done", mode: "running" })).toBe("still");
+    expect(avatarClock({ ...row, state: "done", mode: "live" })).toBe("parked");
   });
 
   it("keeps resting inbox avatars still and plays busy or settling ones", () => {
@@ -92,6 +102,11 @@ describe("avatar state", () => {
   it("plays the working pool while busy, the thinking pool while writing, and small avatars the compact pool", () => {
     expect(avatarClipPool("working", 62, "lazy")).toBe(AVATAR_CLIP_POOLS.working);
     expect(avatarClipPool("thinking", 62, "running")).toBe(AVATAR_CLIP_POOLS.thinking);
+    expect(avatarClipPool("waiting", 62, "lazy")).toBe(AVATAR_CLIP_POOLS.waiting);
+    expect(avatarClipPool("done", 62, "lazy")).toBe(AVATAR_CLIP_POOLS.done);
+    // Waiting never scans or spins; done is a brief bob, not the working pool.
+    expect(AVATAR_CLIP_POOLS.waiting).not.toContain("spin");
+    expect(AVATAR_CLIP_POOLS.waiting).not.toContain("scan");
     expect(avatarClipPool("idle", AVATAR_COMPACT_SIZE - 1, "live")).toBe(
       AVATAR_CLIP_POOLS.compactIdle,
     );

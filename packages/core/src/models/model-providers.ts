@@ -82,6 +82,8 @@ export function clampCatalogThinkingLevel(
 }
 
 export const POPULAR_MODEL_PROVIDER_IDS = [
+  // The jolts provider first: Jolts S1 is the default model.
+  "groq",
   "openai-codex",
   "anthropic",
   "openai",
@@ -99,6 +101,7 @@ export const MAIN_MODEL_PROVIDER_OPTIONS: ReadonlyArray<{
   /** Explicit API label when shown beside a subscription option for the same vendor. */
   apiLabel?: string;
 }> = [
+  { provider: "groq" },
   { provider: "openai-codex" },
   { provider: "anthropic", auth: "sign-in" },
   { provider: "openai", apiLabel: "OpenAI API" },

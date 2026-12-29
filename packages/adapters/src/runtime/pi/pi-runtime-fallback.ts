@@ -20,6 +20,7 @@ import {
   abortableDelay,
   isAbortError,
   isMalformedToolCallArguments,
+  jitterMs,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   MODEL_OUTPUT_CUT_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
@@ -676,8 +677,13 @@ export function fallbackAwareModelStream(
                   startedAt = Date.now();
                 }
                 // A rate window can outlast this call even when it resets within the hour.
+                // The backoff is jittered so runs that failed together retry apart; a
+                // provider's own reset time is never shortened.
                 const now = Date.now();
-                const delay = Math.max(backoff ?? 0, (reset ?? now) - now);
+                const delay = Math.max(
+                  backoff === undefined ? 0 : jitterMs(backoff),
+                  (reset ?? now) - now,
+                );
                 if (backoff !== undefined && now - startedAt + delay < timeoutMs) {
                   retries += 1;
                   getLogger().info("model.retry_scheduled", {
@@ -857,7 +863,10 @@ export function fallbackAwareModelStream(
               lastPartial = undefined;
               if (emptyRetries < EMPTY_REPLY_RETRIES) {
                 setRetrying(true);
-                await abortableDelay(MODEL_PROVIDER_RETRY_DELAYS_MS[emptyRetries] ?? 0, signal);
+                await abortableDelay(
+                  jitterMs(MODEL_PROVIDER_RETRY_DELAYS_MS[emptyRetries] ?? 0),
+                  signal,
+                );
                 if (failIfAborted(target)) return;
                 emptyRetries += 1;
                 // The empty call finished, so the next one gets its own request window.

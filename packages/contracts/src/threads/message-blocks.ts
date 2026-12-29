@@ -245,6 +245,15 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     kind: z.literal("app_connect"),
     organizationConnectionId: z.string().optional(),
     requestedByUserId: z.string().optional(),
+    /** Who the install is for, chosen by the requesting bot; absent means that bot only.
+     * Granting other bots still needs the user to approve this card. */
+    installScope: z
+      .object({
+        kind: z.enum(["self", "bots", "all_bots"]),
+        botIds: z.array(z.string()).max(500).default([]),
+        botNames: z.array(z.string()).max(500).default([]),
+      })
+      .optional(),
     accountParentId: z.string().optional(),
     accountServerId: z.string().optional(),
     /** Absent on cards stored before connector ids; the server reads those as its default. */

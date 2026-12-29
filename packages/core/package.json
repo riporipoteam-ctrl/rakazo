@@ -110,6 +110,11 @@
       "development": "./src/agent-import/selection.ts",
       "default": "./src/agent-import/selection.ts"
     },
+    "./jolts-models": {
+      "types": "./src/models/jolts-models.ts",
+      "development": "./src/models/jolts-models.ts",
+      "default": "./src/models/jolts-models.ts"
+    },
     "./usage-model-labels": {
       "types": "./src/billing/usage-model-labels.ts",
       "development": "./src/billing/usage-model-labels.ts",

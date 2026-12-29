@@ -25,6 +25,21 @@ export {
   presetsOutsideCatalog,
   publicMcpCatalogQuery,
 } from "./integration-catalog.js";
+export type {
+  IntegrationAuthType,
+  IntegrationCatalogue,
+  IntegrationCatalogueEntry,
+  IntegrationInstallScope,
+  ManagedCatalogueProvider,
+} from "./integration-catalogue.js";
+export {
+  buildIntegrationCatalogue,
+  CUSTOM_INTEGRATION_ENTRIES,
+  filterCatalogueEntries,
+  installScopeLabel,
+  MANAGED_CATALOGUE_PROVIDERS,
+  presetCatalogueEntry,
+} from "./integration-catalogue.js";
 export { customMcpServerInput, deriveMcpSlug } from "./mcp.js";
 export type { McpServerAccess, RemoteMcpServerEdit } from "./mcp-server-update.js";
 export {

@@ -121,5 +121,16 @@ export const VoiceStatusSchema = z.object({
   realtimeOnly: z.boolean().optional(),
   provider: z.string().nullable(),
   voiceId: z.string(),
+  /** Free included-voice allowance, present while the deployment supplies the voice. */
+  usage: z
+    .object({
+      dayUsed: z.number().int().nonnegative(),
+      dayLimit: z.number().int().positive(),
+      weekUsed: z.number().int().nonnegative(),
+      weekLimit: z.number().int().positive(),
+      dayResetsAt: z.string(),
+      weekResetsAt: z.string(),
+    })
+    .optional(),
 });
 export type VoiceStatus = z.infer<typeof VoiceStatusSchema>;

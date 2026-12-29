@@ -17,16 +17,21 @@ import { shippedHash, shippedRandom } from "./bot-avatar-colors.js";
  * avatar turns into the typing dots. Only a few surfaces move at all.
  */
 
-export type AvatarLifeState = "idle" | "working" | "thinking";
+export type AvatarLifeState = "idle" | "working" | "thinking" | "waiting" | "done";
 
 /**
  * A queued or running bot is working, and thinking while it writes reply text
- * (`composing`). A bot waiting on the user rests, like one that has finished.
+ * (`composing`). A bot paused on the user (an answer, an approval, a takeover) is
+ * waiting: attentive, eyes on you, not busy. A completed run is done; the clock
+ * only plays that briefly, while the avatar settles, so a roster of finished bots
+ * does not celebrate forever.
  */
 export function avatarLifeState(
   status: string | null | undefined,
   composing = false,
 ): AvatarLifeState {
+  if (status === "waiting_input" || status === "waiting_takeover") return "waiting";
+  if (status === "completed") return "done";
   if (!isRunWorking(status)) return "idle";
   return composing ? "thinking" : "working";
 }
@@ -68,7 +73,9 @@ export function avatarClock(input: {
   const { mode } = input;
   if (mode === "static" || !input.onScreen || !input.hasEyes) return "still";
   if (input.size <= AVATAR_STILL_MAX_SIZE) return "still";
-  const resting = input.state === "idle" && !input.settling && mode !== "running";
+  // Done plays only while settling (the moment a run finishes); after that it rests.
+  const resting =
+    !input.settling && (input.state === "done" || (input.state === "idle" && mode !== "running"));
   if (resting) return mode === "live" ? "parked" : "still";
   return input.reducedMotion ? "parked" : "running";
 }
@@ -84,6 +91,8 @@ export function avatarClipPool(
 ): readonly AvatarClipName[] {
   if (state === "working") return AVATAR_CLIP_POOLS.working;
   if (state === "thinking") return AVATAR_CLIP_POOLS.thinking;
+  if (state === "waiting") return AVATAR_CLIP_POOLS.waiting;
+  if (state === "done") return AVATAR_CLIP_POOLS.done;
   if (mode !== "live") return AVATAR_CLIP_POOLS.settling;
   return size < AVATAR_COMPACT_SIZE ? AVATAR_CLIP_POOLS.compactIdle : AVATAR_CLIP_POOLS.idle;
 }

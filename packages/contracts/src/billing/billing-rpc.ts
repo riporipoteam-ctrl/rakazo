@@ -23,6 +23,7 @@ import {
   SpendingStatusSchema,
 } from "./payments.js";
 import {
+  JoltsTierUsageSchema,
   PlanLimitsInputSchema,
   PlanLimitsSchema,
   UsageBreakdownInputSchema,
@@ -151,6 +152,8 @@ export const billingRpc = {
     list: oc.output(z.array(UsageRecordSchema)),
     summary: oc.output(UsageSummarySchema),
     breakdown: oc.input(UsageBreakdownInputSchema).output(UsageBreakdownSchema),
+    /** Jolts S1/S2 free-message usage against the day/week/month limits. */
+    jolts: oc.output(z.array(JoltsTierUsageSchema)),
     /** Eligible subscription sign-ins and their allowance status; pass `refresh` to re-check. */
     limits: oc.input(PlanLimitsInputSchema).output(z.array(PlanLimitsSchema)),
   },

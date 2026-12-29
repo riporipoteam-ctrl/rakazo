@@ -199,3 +199,17 @@ export function planUsagePercent(plans: readonly PlanLimits[]): number | null {
     ...readable.map((plan) => Math.max(...plan.windows.map((window) => window.usedPercent))),
   );
 }
+
+/** One jolts tier's free-message usage against its day/week/month limits, for Settings. */
+export const JoltsTierUsageSchema = z.object({
+  tier: z.enum(["s1", "s2"]),
+  label: z.string(),
+  windows: z.array(
+    z.object({
+      period: z.enum(["day", "week", "month"]),
+      used: z.number().int().nonnegative(),
+      limit: z.number().int().positive(),
+    }),
+  ),
+});
+export type JoltsTierUsage = z.infer<typeof JoltsTierUsageSchema>;

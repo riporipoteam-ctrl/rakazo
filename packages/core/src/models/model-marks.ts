@@ -1,4 +1,5 @@
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
+import { joltsModelTier } from "./jolts-models.js";
 
 /**
  * Model makers' marks, drawn beside a model's name in the maker's brand color, or the text color for
@@ -119,6 +120,8 @@ export function modelMark(model: {
   modelId?: string | null;
   modelLabel?: string | null;
 }): ModelMark | undefined {
+  // Jolts S1/S2 carry no upstream maker's mark beside their jolts name.
+  if (model.modelId && joltsModelTier(model.modelId)) return undefined;
   const label = model.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? undefined : model.modelLabel;
   const names = [
     model.modelId?.includes("/") ? model.modelId.split("/")[0] : undefined,

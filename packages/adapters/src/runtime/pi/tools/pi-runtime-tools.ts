@@ -365,6 +365,7 @@ function toAgentTool(
           prompt: raw.prompt ? String(raw.prompt) : "",
           // Left out means Team; an empty string would fail the mode's enum.
           ...(raw.computer_mode ? { computer_mode: String(raw.computer_mode) } : {}),
+          ...(raw.color ? { color: String(raw.color) } : {}),
         };
       }
       if (tool.name === "update_bot" || FLEET_TOOL_NAMES.some((name) => name === tool.name)) {

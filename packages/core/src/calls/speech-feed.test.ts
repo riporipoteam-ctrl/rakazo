@@ -208,4 +208,27 @@ describe("createSpeechFeed", () => {
     });
     await expect(playback.push("Two.")).rejects.toThrow("cannot play");
   });
+
+  it("skips a failed utterance and says the rest when the voice asks it to", async () => {
+    const played: string[] = [];
+    const failures: string[] = [];
+    const feed = createSpeechFeed<string>({
+      prepare: async () => ["One.", "Two.", "Three."],
+      render: async (utterance) => {
+        if (utterance === "Two.") throw new Error("render failed");
+        return `clip:${utterance}`;
+      },
+      play: async (_clip, utterance) => {
+        played.push(utterance);
+      },
+      onUtteranceError: (error, utterance) => {
+        failures.push(`${utterance}: ${(error as Error).message}`);
+        return true;
+      },
+    });
+    await feed.push("One. Two. Three.");
+    expect(played).toEqual(["One.", "Three."]);
+    expect(failures).toEqual(["Two.: render failed"]);
+    expect(feed.stopped).toBe(false);
+  });
 });

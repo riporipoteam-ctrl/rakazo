@@ -169,7 +169,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "spawn_bot",
     description:
-      "Create a regular bot once per distinct name in this run. It gets its own thread, screen, and memory, and appears as a peer in the bot list. Do not also call run_subagent. To give the new bot more than instructions (skills, routines, memories, apps to connect) or a task the user wants started, put it in prompt; the bot sets itself up from it. Otherwise creating the bot is the whole action.",
+      "Create a regular bot once per distinct name in this run. It gets its own thread, screen, computer, and memory, inherits your model (change it later with set_child_bot_model), and appears as a peer in the bot list. Do not also call run_subagent. To give the new bot more than instructions (skills, routines, memories, apps to connect) or a task the user wants started, put it in prompt; the bot sets itself up from it and starts at once. Otherwise creating the bot is the whole action. Creating a bot the user did not ask for in this chat waits for their approval, and caps apply: at most 100 active bots in the space, 20 bots created by bots a day, 10 a day per creating bot, and bot-created bots only two levels deep.",
     inputSchema: {
       type: "object",
       properties: {
@@ -196,6 +196,11 @@ export const fleetTools: ConnectorTool[] = [
           enum: ["team", "dedicated"],
           description:
             "Optional. team shares a computer with other Team bots and gives each bot its own screen. dedicated (Private) gives the bot its own computer. Defaults to team.",
+        },
+        color: {
+          type: "string",
+          description:
+            "Optional avatar color as a hex value, e.g. #2563EB. Omit for a balanced default look.",
         },
       },
       required: ["name"],

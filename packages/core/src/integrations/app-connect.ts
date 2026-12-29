@@ -140,7 +140,10 @@ export function matchManagedCatalogPreset(
   return catalog.find((entry) => entry.connected && matches(entry)) ?? catalog.find(matches);
 }
 
-export function appConnectCard(entry: ConnectionCatalogItem): AppConnectBlock {
+export function appConnectCard(
+  entry: ConnectionCatalogItem,
+  installScope?: AppConnectBlock["installScope"],
+): AppConnectBlock {
   const curatedDescription = Object.entries(APP_DESCRIPTIONS).find(
     ([slug]) =>
       entry.slug.toLowerCase() === slug || featuredConnectorProvidersMatch(entry.slug, slug),
@@ -159,6 +162,7 @@ export function appConnectCard(entry: ConnectionCatalogItem): AppConnectBlock {
     description,
     logo: entry.logo ?? null,
     status: entry.connected ? "connected" : "pending",
+    ...(installScope && installScope.kind !== "self" ? { installScope } : {}),
   };
 }
 
