@@ -873,7 +873,7 @@ function speakAndListen(text: string, { queue = false, continues = false } = {})
   if (!autoLanguage || !(mic.kind === "open" && mic.transcribing)) closeMic();
   set({ phase: "speaking", heard: "" });
   void deps
-    .speak(botId, text, queue)
+    .speak(botId, text, queue, streamRunId ?? callRunId ?? undefined)
     .catch((error: unknown) => {
       // A failed clip may have gone unheard: the finished reply is said whole instead. Later
       // sentences of the same speech fail with it, so this holds even when one superseded it.

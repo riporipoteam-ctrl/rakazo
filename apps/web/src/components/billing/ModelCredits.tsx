@@ -293,9 +293,9 @@ export function ModelCreditsSettings({
         {status.planUsage ? null : (
           <p className="mt-2 text-body text-muted-foreground">
             {usingStarterCredits && freeUntil ? (
-              <Trans>Using Rakazo credits. Free plan ends {freeUntil}.</Trans>
+              <Trans>Using jolts credits. Free plan ends {freeUntil}.</Trans>
             ) : usingStarterCredits ? (
-              <Trans>Using Rakazo credits</Trans>
+              <Trans>Using jolts credits</Trans>
             ) : status.funding === "byok" && freeUntil ? (
               <Trans>Using your API key. Free plan ends {freeUntil}.</Trans>
             ) : status.funding === "byok" ? (
@@ -589,7 +589,7 @@ export function ModelCreditsSettings({
             })
           }
         >
-          <Trans>Use Rakazo credits</Trans>
+          <Trans>Use jolts credits</Trans>
         </Button>
       ) : null}
       {status.canManage && status.funding !== "byok" && (!recurring || status.cancelAtPeriodEnd) ? (

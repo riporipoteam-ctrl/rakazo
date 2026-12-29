@@ -58,10 +58,25 @@ type SpeechOptions = {
   voiceId?: string;
   botId?: string;
   messageId?: string;
+  /** Groups the utterances of one spoken reply so free voice limits count replies. */
+  voiceMessageId?: string;
   speaker?: PlaybackSpeaker;
   /** Tags this speech for its starter, so stopSpeaking(owner) cuts only this playback. */
   owner?: SpeechOwner;
 };
+
+/** One spoken reply's id when the caller has no run or message id to group by. */
+function newVoiceMessageId(): string {
+  return `voice-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** A failure retrying the next sentence cannot fix: no voice, or the free allowance is spent. */
+function speechFailureIsFinal(error: unknown): boolean {
+  return (
+    error instanceof NoVoice ||
+    (error instanceof Error && (error as { code?: unknown }).code === "VOICE_LIMIT_REACHED")
+  );
+}
 
 // Playback status lets a persistent mini-player show and control what's speaking, without every
 // screen re-deriving state from the speak calls below.
@@ -407,14 +422,16 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
     };
     setPlayback(playbackState("playing", opts, true), control);
     const utterances = prepared.utterances;
+    const replyOpts = { ...opts, voiceMessageId: opts.voiceMessageId ?? newVoiceMessageId() };
     // Render one clip ahead; failures ride as values so an abandoned prefetch never rejects unhandled.
     type Rendered = { audio: Uint8Array; error?: never } | { audio?: never; error: unknown };
     const render = (text: string): Promise<Rendered> =>
-      renderUtterance(text, opts, requestContext).then(
+      renderUtterance(text, replyOpts, requestContext).then(
         (audio) => ({ audio }),
         (error: unknown) => ({ error }),
       );
     let finished = false;
+    let firstFailure: unknown;
     try {
       let next: Promise<Rendered> | null =
         utterances.length > 0 ? render(utterances[0] ?? "") : null;
@@ -423,15 +440,27 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
         const current = next;
         if (!current) break;
         const rendered = await current;
-        if ("error" in rendered) throw rendered.error;
         if (session.isStopped || !isCurrentSpeech(epoch)) break;
         next = i + 1 < utterances.length ? render(utterances[i + 1] ?? "") : null;
-        await playSpeechClip(rendered.audio, session);
+        // One failed sentence is skipped, not the rest of the reply; the failure is
+        // reported once the reply has been said as far as it could be.
+        if ("error" in rendered) {
+          firstFailure ??= rendered.error;
+          if (speechFailureIsFinal(rendered.error)) break;
+          continue;
+        }
+        try {
+          await playSpeechClip(rendered.audio, session);
+        } catch (error) {
+          firstFailure ??= error;
+          if (speechFailureIsFinal(error)) break;
+        }
       }
       finished = !session.isStopped && isCurrentSpeech(epoch);
     } finally {
       releasePlayback(epoch, isCurrentHostedSpeechSession(generation), finished);
     }
+    if (firstFailure && finished) throw firstFailure;
     return true;
   } finally {
     // A thrown or abandoned prepare must not leave the dock up. A newer Play
@@ -453,6 +482,10 @@ type QueuedSpeech = {
   control: VoiceControl;
   /** Texts pushed and not yet said. */
   pending: number;
+  /** Skipped utterance failures waiting to be reported to the next push that settles. */
+  failures: unknown[];
+  /** The reply being pushed now, grouping its utterances for free voice limits. */
+  voiceMessageId?: string;
 };
 
 let queuedSpeech: QueuedSpeech | null = null;
@@ -484,12 +517,18 @@ export async function queueSpeech(text: string, opts: SpeechOptions = {}): Promi
     queuedSpeech = queued;
   }
   const { feed, epoch, control } = queued;
+  const continuing = queued.pending > 0;
   queued.pending += 1;
+  queued.voiceMessageId =
+    opts.voiceMessageId ?? (continuing ? queued.voiceMessageId : undefined) ?? newVoiceMessageId();
   if (activeControl !== control) {
     setPlayback(playbackState("playing", opts, false), control);
   }
   try {
     await feed.push(text);
+    // Sentences that failed were skipped so the call could go on; say so once.
+    const failure = queued.failures.shift();
+    if (failure) throw failure;
     return true;
   } catch (error) {
     if (error instanceof NoVoice) return false;
@@ -544,7 +583,19 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
       return prepared.utterances;
     },
     render: async (utterance, signal) =>
-      (await onDevice) ? utterance : renderUtterance(utterance, opts, await context, signal),
+      (await onDevice)
+        ? utterance
+        : renderUtterance(
+            utterance,
+            { ...opts, voiceMessageId: queued.voiceMessageId },
+            await context,
+            signal,
+          ),
+    onUtteranceError: (error) => {
+      if (speechFailureIsFinal(error)) return false;
+      queued.failures.push(error);
+      return true;
+    },
     play: async (clip, _utterance, signal) => {
       const device = typeof clip === "string" ? await deviceEngine() : undefined;
       if (signal.aborted) return;
@@ -574,14 +625,17 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
       setPlayback(IDLE_PLAYBACK, null);
     },
   };
-  return {
+  const queued: QueuedSpeech = {
     feed,
     epoch,
     owner: opts.owner,
     control,
     pending: 0,
+    failures: [],
+    voiceMessageId: opts.voiceMessageId,
     onPlaybackStart: opts.onPlaybackStart,
   };
+  return queued;
 }
 
 let deviceSpeechSession = 0;
@@ -757,6 +811,7 @@ async function renderUtterance(
             voiceId: opts.voiceId,
             botId: opts.botId,
             callId: opts.callId,
+            voiceMessageId: opts.voiceMessageId,
             scope: opts.scope,
           }),
           signal: deadline.signal,
@@ -770,9 +825,11 @@ async function renderUtterance(
     });
     if (!res.ok) {
       const body = await readVoiceError(res, deadline.signal);
-      throw new Error(
+      const failure = new Error(
         voiceAccountErrorText(body) ?? errorText(body.error ?? "", t`Could not speak that.`),
-      );
+      ) as Error & { code?: string };
+      if (body.code) failure.code = body.code;
+      throw failure;
     }
     return await readVoiceAudio(res, deadline.signal);
   } finally {

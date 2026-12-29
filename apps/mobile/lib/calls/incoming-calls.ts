@@ -345,7 +345,8 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
       const realtime = !deviceVoice && voice.realtime === true;
       if (autoLanguage && !voice.transcribe && !realtime)
         throw new Error(autoLanguageNeedsTranscription());
-      if (!voice.ready && !deviceVoice) throw new Error(t`Add a voice provider in Voice settings.`);
+      if (!voice.ready && !deviceVoice)
+        throw new Error(t`Voice isn't set up yet. Add a voice provider in Voice settings.`);
       if (!realtime) await appOnScreen(call.incomingCall.expiresAt);
       if (generation !== currentSessionGeneration())
         throw new Error(t`Something went wrong. Try again.`);

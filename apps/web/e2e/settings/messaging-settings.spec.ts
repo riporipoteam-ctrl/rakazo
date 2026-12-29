@@ -240,7 +240,7 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await page.getByRole("option", { name: "Bot knowledge", exact: true }).click();
   await expect(
     conversationSettings.getByText(
-      "People in this room can read Rakazo’s memory, skills, and pages.",
+      "People in this room can read jolts’s memory, skills, and pages.",
     ),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "messaging-team-conversation-settings-knowledge");
@@ -349,7 +349,7 @@ test("Slack setup asks which bot answers, then opens workspace authorization", a
   const scoutOption = page.getByRole("menuitem", { name: /^Scout/ });
   await expect(scoutOption.getByText("Work", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("menuitem", { name: /^Rakazo/ }).getByText("Personal", { exact: true }),
+    page.getByRole("menuitem", { name: /^jolts/ }).getByText("Personal", { exact: true }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "messaging-connect-slack-bot");
   const popupPromise = page.waitForEvent("popup");

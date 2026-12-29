@@ -177,11 +177,12 @@ describe("avatar motion on mobile", () => {
     expect(Number(workingDot()?.getAttribute("data-width"))).toBeCloseTo(10 + 2 * 28 * 0.046);
   });
 
-  it("rests a bot waiting on you: no motion, no working dot", () => {
+  it("keeps a bot waiting on you attentive: gentle motion, no working dot", () => {
     render(
       <BotAvatar color={SHAPE} identity="bot-1" size={62} status="waiting_input" motion="lazy" />,
     );
-    expect(clockStarted()).toBe(false);
+    expect(clockStarted()).toBe(true);
+    expect(awake()).toBe(1);
     expect(workingDot()).toBeNull();
   });
 

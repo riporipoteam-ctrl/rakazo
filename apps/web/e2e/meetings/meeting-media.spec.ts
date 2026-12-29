@@ -70,7 +70,7 @@ mediaTest(
 
     await page.goto(media.url());
     await expect(page.getByRole("heading", { name: "Atlas", exact: true })).toBeVisible();
-    await expect(page.getByRole("img", { name: "Rakazo" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "jolts" })).toBeVisible();
 
     const restored = page.waitForEvent("load");
     await page.evaluate(() =>

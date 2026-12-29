@@ -811,7 +811,7 @@ describe("mobile incoming calls", () => {
     fake.voiceReady = false;
     const call = await ring();
     await expect(respondToMobileCall(call, "answer")).rejects.toThrow(
-      "Add a voice provider in Voice settings.",
+      "Voice isn't set up yet. Add a voice provider in Voice settings.",
     );
     expect(fake.rpc).not.toHaveBeenCalledWith(
       "threads/answerCall",

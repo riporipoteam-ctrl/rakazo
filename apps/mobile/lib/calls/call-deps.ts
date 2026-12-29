@@ -79,7 +79,7 @@ export type CallDeps = {
   /** Tells the server the caller hung up, so it files the call marker. */
   endCall: (botId: string, callId: string, durationSeconds: number) => Promise<void>;
   /** Says `text` immediately, or queues it after the current sentence during a streamed reply. */
-  speak: (botId: string, text: string, queue?: boolean) => Promise<void>;
+  speak: (botId: string, text: string, queue?: boolean, voiceMessageId?: string) => Promise<void>;
   /** Cuts the reply off when the call ends. */
   stopSpeaking: () => void;
   /** The opening cue as the call starts, the closing one once the caller's turn is heard. */
@@ -243,7 +243,7 @@ export function productionDeps({
         { requestContext: await callContext() },
       );
     },
-    speak: (botId, text, queue) => {
+    speak: (botId, text, queue, voiceMessageId) => {
       const current = turn;
       current?.mark("replyReadyMs");
       return speakReply(
@@ -252,6 +252,7 @@ export function productionDeps({
           botId,
           owner: speechOwner,
           callId: sessionCallId,
+          voiceMessageId,
           requestContext,
           deviceOnly,
           onPlaybackStart,
@@ -318,7 +319,7 @@ async function speakReply(
 ): Promise<void> {
   const say = queue ? queueSpeech : speakText;
   if (!(await say(text, options))) {
-    throw new Error(t`Add a voice provider in Voice settings.`);
+    throw new Error(t`Voice isn't set up yet. Add a voice provider in Voice settings.`);
   }
 }
 

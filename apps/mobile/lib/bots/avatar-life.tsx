@@ -235,13 +235,18 @@ export function useSettling(state: AvatarLifeState): boolean {
   const [settles, setSettles] = useState(0);
   const previous = useRef(state);
   useEffect(() => {
-    const wasActive = previous.current !== "idle";
+    const wasActive = previous.current !== "idle" && previous.current !== "done";
     previous.current = state;
-    const settlesNow = state === "idle" && wasActive;
+    const settlesNow = (state === "idle" || state === "done") && wasActive;
     setSettling(settlesNow);
     if (settlesNow) setSettles((count) => count + 1);
   }, [state]);
   useTimeout(() => setSettling(false), settling ? AVATAR_SETTLE_MS : null, settles);
   // The render that sees the bot stop already counts, so motion never blinks off and on.
-  return settling || (state === "idle" && previous.current !== "idle");
+  return (
+    settling ||
+    ((state === "idle" || state === "done") &&
+      previous.current !== "idle" &&
+      previous.current !== "done")
+  );
 }

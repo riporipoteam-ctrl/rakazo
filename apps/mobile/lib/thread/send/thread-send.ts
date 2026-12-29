@@ -10,10 +10,12 @@ import {
   applyThreadSendReceipt,
   attachmentsForThread,
   isDiagnoseCommand,
+  jitterMs,
   newClientId,
   pageReply,
   prepareSendReply,
   resolveComposerSendPlan,
+  retry as retryRequest,
   sendDestination,
   sideChatQuestion,
 } from "@rakazo/core";
@@ -510,12 +512,19 @@ export function useThreadSend({
     const targetGroupId = groupId;
     if (!targetBotId && !targetGroupId) return false;
     try {
-      const result = await rpc("threads/react", {
-        ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId!, sideThreadId }),
-        messageId: message.id,
-        reaction,
-        clientNonce: newClientId(),
-      });
+      // One nonce across tries: the server deduplicates, so a retry after a dropped
+      // connection cannot double-post the reaction.
+      const clientNonce = newClientId();
+      const result = await retryRequest(
+        () =>
+          rpc("threads/react", {
+            ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId!, sideThreadId }),
+            messageId: message.id,
+            reaction,
+            clientNonce,
+          }),
+        { attempts: 3, delayMs: (attempt) => jitterMs(400 * 2 ** attempt) },
+      );
       if (result.runIds?.length && isCurrentTarget(targetBotId, targetGroupId)) {
         // The reaction is saved; a failed refresh is caught up by live events.
         await refresh().catch(() => {});
